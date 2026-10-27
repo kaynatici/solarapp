@@ -4,7 +4,6 @@ import 'dart:io';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_core/firebase_core.dart';
-import 'package:excel/excel.dart' hide Border;
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:fl_chart/fl_chart.dart';
@@ -15,7 +14,6 @@ import 'package:open_filex/open_filex.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:pdf/pdf.dart';
-import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -27,6 +25,7 @@ import '../services/live_series_service.dart';
 import '../services/notification_service.dart';
 import '../services/solar_repository.dart';
 import '../services/report_service.dart';
+import '../services/export_service.dart';
 import '../utils/chart_utils.dart';
 import '../widgets/animated_counter.dart';
 import '../widgets/chart_card.dart';
@@ -37,7 +36,6 @@ import '../widgets/pulsing_ring_icon.dart';
 import '../widgets/scale_button.dart';
 import '../widgets/system_status_card.dart';
 
-DateTime _parseZdToDateTime(dynamic raw) => parseZdToDateTime(raw);
 
 class SolarDashboardPage extends StatefulWidget {
   final SolarRepository? repository;
@@ -3430,56 +3428,8 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
         return;
       }
 
-      var excel = Excel.createExcel();
-      Sheet sheetObject = excel['Solar_Veriler'];
-      excel.delete('Sheet1');
-
-      // Header
-      List<String> headers = [
-        'Tarih', 'Saat', 'Ortam Sıcaklığı', 'Ortam Nemi', 'Panel Sıcaklığı', 
-        'Panel Akımı (A)', 'Panel Gerilimi (V)', 'Işınım (W/m²)', 'Güç (W)', 'Enerji (kWh)'
-      ];
-      sheetObject.appendRow(headers.map((e) => TextCellValue(e)).toList());
-
-      // Firestore orderBy('zaman_damgasi') ile sıralı geldiği için doğrudan ekliyoruz
-      for (int i = 0; i < snapshot.docs.length; i++) {
-        final data = snapshot.docs[i].data();
-        DateTime dt = _parseZdToDateTime(data['zaman_damgasi']);
-        double akim = (data['akim'] ?? 0).toDouble();
-        double gerilim = (data['gerilim'] ?? 0).toDouble();
-        double guc = (data['uretim'] ?? data['guc'] ?? (akim * gerilim)).toDouble();
-
-        double enerji;
-        if (data['enerji_kwh'] != null) {
-          enerji = (data['enerji_kwh'] as num).toDouble();
-        } else {
-          // Satırın temsil ettiği gerçek süreyi bir sonraki kayıtla farkından hesapla
-          double durationMin = kMeasurementIntervalMinutes.toDouble();
-          if (i + 1 < snapshot.docs.length) {
-            final nextDt = _parseZdToDateTime(snapshot.docs[i + 1].data()['zaman_damgasi']);
-            final diffMins = nextDt.difference(dt).inSeconds / 60.0;
-            // Makul süre aralığında (kesinti/gece boşluğu değilse) gerçek süreyi kullan
-            if (diffMins > 0 && diffMins <= kMeasurementIntervalMinutes * kGapThresholdMultiplier) {
-              durationMin = diffMins;
-            }
-          }
-          enerji = SolarRepository.calculateSingleRecordEnergyKwh(guc, durationMin);
-        }
-
-        sheetObject.appendRow([
-          TextCellValue(_formatDateOnly(dt)),
-          TextCellValue(_formatTimeOnly(dt)),
-          DoubleCellValue((data['ortam_sicaklik'] ?? 0).toDouble()),
-          DoubleCellValue((data['ortam_nem'] ?? 0).toDouble()),
-          DoubleCellValue((data['panel_sicaklik'] ?? 0).toDouble()),
-          DoubleCellValue(akim),
-          DoubleCellValue(gerilim),
-          DoubleCellValue((data['isinim'] ?? 0).toDouble()),
-          DoubleCellValue(guc),
-          DoubleCellValue(enerji),
-        ]);
-      }
-
+      final records = snapshot.docs.map((doc) => doc.data()).toList();
+      var excel = ExportService.buildExcelDocument(records);
       var fileBytes = excel.save();
       if (fileBytes != null) {
         final String fileName = 'solar_veriler_${excelStartDate.year}-${excelStartDate.month}-${excelStartDate.day}_${excelEndDate.year}-${excelEndDate.month}-${excelEndDate.day}.xlsx';
@@ -3656,13 +3606,6 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
 
   Future<void> _downloadPdfReport() async {
     try {
-      final pdf = pw.Document();
-      final fontData = await rootBundle.load('assets/fonts/NotoSans-Regular.ttf');
-      final boldFontData = await rootBundle.load('assets/fonts/NotoSans-Bold.ttf');
-      final font = pw.Font.ttf(fontData);
-      final boldFont = pw.Font.ttf(boldFontData);
-
-      String titleText = 'Güneş Enerjisi Üretim Raporu';
       String range = '';
       if (selectedReportType == ReportType.aylik) {
         range = '${months[reportMonth - 1]} $reportYear';
@@ -3672,74 +3615,13 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
         range = '$reportYear Yılı';
       }
 
-      pdf.addPage(
-        pw.Page(
-          pageFormat: PdfPageFormat.a4,
-          build: (pw.Context context) {
-            return pw.Padding(
-              padding: const pw.EdgeInsets.all(32),
-              child: pw.Column(
-                crossAxisAlignment: pw.CrossAxisAlignment.start,
-                children: [
-                  pw.Text(titleText, style: pw.TextStyle(font: boldFont, fontSize: 24, color: PdfColors.teal700)),
-                  pw.SizedBox(height: 10),
-                  pw.Divider(color: PdfColors.teal),
-                  pw.SizedBox(height: 20),
-                  pw.Row(
-                    mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-                    children: [
-                      pw.Column(
-                        crossAxisAlignment: pw.CrossAxisAlignment.start,
-                        children: [
-                          pw.Text('Rapor Tipi:', style: pw.TextStyle(font: boldFont)),
-                          pw.Text(selectedReportType, style: pw.TextStyle(font: font)),
-                        ],
-                      ),
-                      pw.Column(
-                        crossAxisAlignment: pw.CrossAxisAlignment.start,
-                        children: [
-                          pw.Text('Dönem:', style: pw.TextStyle(font: boldFont)),
-                          pw.Text(range, style: pw.TextStyle(font: font)),
-                        ],
-                      ),
-                    ],
-                  ),
-                  pw.SizedBox(height: 40),
-                  pw.Container(
-                    padding: const pw.EdgeInsets.all(20),
-                    decoration: const pw.BoxDecoration(
-                      color: PdfColors.teal50,
-                      borderRadius: pw.BorderRadius.all(pw.Radius.circular(10)),
-                    ),
-                    child: pw.Column(
-                      children: [
-                        _pdfRow('Ortalama Güç:', '${totalPowerReport.toStringAsFixed(1)} W', font, boldFont),
-                        pw.SizedBox(height: 10),
-                        _pdfRow('Toplam Enerji Üretimi:', '${totalEnergyReport.toStringAsFixed(2)} kWh', font, boldFont),
-                        pw.SizedBox(height: 10),
-                        _pdfRow('Tahmini Toplam Gelir:', '${totalIncomeReport.toStringAsFixed(2)} TL', font, boldFont),
-                      ],
-                    ),
-                  ),
-                  if (reportLimitReached) ...[
-                    pw.SizedBox(height: 12),
-                    pw.Text('Uyarı: Veri sınırına ulaşıldı ($kMaxReportRecords kayıt), sonuçlar eksik olabilir.',
-                        style: pw.TextStyle(font: font, fontSize: 10, color: PdfColors.orange800)),
-                  ],
-                  pw.Spacer(),
-                  pw.Divider(),
-                  pw.Row(
-                    mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-                    children: [
-                      pw.Text('Oluşturulma Tarihi: ${_formatDateOnly(DateTime.now())}', style: pw.TextStyle(font: font, fontSize: 10, color: PdfColors.grey700)),
-                      pw.Text('Solar Takip Dashboard', style: pw.TextStyle(font: font, fontSize: 10, color: PdfColors.grey700)),
-                    ],
-                  ),
-                ],
-              ),
-            );
-          },
-        ),
+      final pdfBytes = await ExportService.generatePdfBytes(
+        reportType: selectedReportType,
+        periodRange: range,
+        avgPower: totalPowerReport,
+        totalEnergy: totalEnergyReport,
+        totalIncome: totalIncomeReport,
+        reportLimitReached: reportLimitReached,
       );
 
       final String safeDate = DateTime.now().millisecondsSinceEpoch.toString();
@@ -3748,7 +3630,7 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
 
       if (kIsWeb) {
         await Printing.layoutPdf(
-          onLayout: (PdfPageFormat format) async => pdf.save(),
+          onLayout: (PdfPageFormat format) async => pdfBytes,
           name: fileName,
         );
         if (mounted) {
@@ -3762,7 +3644,7 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
       final dir = await getApplicationDocumentsDirectory();
       if (!mounted) return;
       final file = File('${dir.path}/$fileName');
-      await file.writeAsBytes(await pdf.save());
+      await file.writeAsBytes(pdfBytes);
       if (!mounted) return;
 
       await OpenFilex.open(file.path);
@@ -3782,32 +3664,10 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
   }
 
   String _toPdfSafeString(String text) {
-    return text
-        .replaceAll('ı', 'i')
-        .replaceAll('İ', 'I')
-        .replaceAll('ş', 's')
-        .replaceAll('Ş', 'S')
-        .replaceAll('ğ', 'g')
-        .replaceAll('Ğ', 'G')
-        .replaceAll('ü', 'u')
-        .replaceAll('Ü', 'U')
-        .replaceAll('ö', 'o')
-        .replaceAll('Ö', 'O')
-        .replaceAll('ç', 'c')
-        .replaceAll('Ç', 'C');
+    return ExportService.toPdfSafeString(text);
   }
 
   String _getCurrentSeason() => ReportService.getCurrentSeason(DateTime.now());
-
-  pw.Widget _pdfRow(String label, String value, pw.Font font, pw.Font boldFont) {
-    return pw.Row(
-      mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-      children: [
-        pw.Text(label, style: pw.TextStyle(font: font, fontSize: 14)),
-        pw.Text(value, style: pw.TextStyle(font: boldFont, fontSize: 16, color: PdfColors.teal900)),
-      ],
-    );
-  }
 }
 
 /// Navigation bar öğelerini tutan basit yardımcı veri sınıfı.
