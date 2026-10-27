@@ -1,0 +1,48 @@
+{
+  "firestore": {
+    "rules": "firestore.rules",
+    "indexes": "firestore.indexes.json"
+  },
+  "flutter": {
+    "platforms": {
+      "dart": {
+        "lib/firebase_options.dart": {
+          "projectId": "gunesproje2",
+          "configurations": {
+            "android": "1:420492631738:android:04cb05d1efb03493c0ac83",
+            "web": "1:420492631738:web:207c46948441d98ac0ac83"
+          }
+        }
+      },
+      "android": {
+        "default": {
+          "projectId": "gunesproje2",
+          "appId": "1:420492631738:android:04cb05d1efb03493c0ac83",
+          "fileOutput": "android/app/google-services.json"
+        }
+      }
+    }
+  },
+  "functions": [
+    {
+      "source": "functions",
+      "codebase": "default",
+      "disallowLegacyRuntimeConfig": true,
+      "ignore": [
+        "node_modules",
+        ".git",
+        "firebase-debug.log",
+        "firebase-debug.*.log",
+        "*.local"
+      ]
+    }
+  ],
+  "emulators": {
+    "firestore": {
+      "port": 8080
+    },
+    "ui": {
+      "enabled": true
+    }
+  }
+}

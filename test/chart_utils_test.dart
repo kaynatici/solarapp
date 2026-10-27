@@ -1,0 +1,188 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:solar_app/models/solar_data.dart';
+import 'package:solar_app/utils/chart_utils.dart';
+
+void main() {
+  group('ChartUtils Tests', () {
+    test('getValue doğru parametre değerini döndürür', () {
+      final data = SolarData(
+        time: DateTime.now(),
+        ortamSicaklik: 22.5,
+        ortamNem: 45.0,
+        panelSicaklik: 38.0,
+        akim: 4.2,
+        gerilim: 230.0,
+        isinim: 750.0,
+        rawGuc: 966.0,
+      );
+
+      expect(ChartUtils.getValue(data, 'Gerilim'), 230.0);
+      expect(ChartUtils.getValue(data, 'Akım'), 4.2);
+      expect(ChartUtils.getValue(data, 'Güç'), 966.0);
+      expect(ChartUtils.getValue(data, 'Ortam Sıcaklığı'), 22.5);
+      expect(ChartUtils.getValue(data, 'Ortam Nemi'), 45.0);
+      expect(ChartUtils.getValue(data, 'Panel Sıcaklığı'), 38.0);
+      expect(ChartUtils.getValue(data, 'Işınım'), 750.0);
+    });
+
+    test('getUnit doğru birimleri döndürür', () {
+      expect(ChartUtils.getUnit('Gerilim'), 'V');
+      expect(ChartUtils.getUnit('Akım'), 'A');
+      expect(ChartUtils.getUnit('Güç'), 'W');
+      expect(ChartUtils.getUnit('Ortam Sıcaklığı'), '°C');
+      expect(ChartUtils.getUnit('Ortam Nemi'), '%');
+      expect(ChartUtils.getUnit('Işınım'), 'W/m²');
+    });
+
+    test('colorOptions Turuncu içerir, getColorFromName ve getColorName tutarlıdır ve bilinmeyen renk Teal döner', () {
+      expect(ChartUtils.colorOptions.contains('Turuncu'), isTrue);
+      expect(ChartUtils.getColorFromName('Turuncu'), Colors.orange);
+      expect(ChartUtils.getColorName(Colors.orange), 'Turuncu');
+
+      // Bilinmeyen renk adında varsayılan Teal dönmeli
+      expect(ChartUtils.getColorFromName('BilinmeyenRenk'), const Color(0xFF00897B));
+      // Bilinmeyen Color nesnesinde varsayılan 'Teal' dönmeli
+      expect(ChartUtils.getColorName(Colors.transparent), 'Teal');
+    });
+
+    test('downsampleSeries 300 üzeri noktayı hedef sayıya indirger', () {
+      final List<SolarData> largeList = [];
+      final base = DateTime(2026, 10, 26, 0, 0, 0);
+
+      // 1440 dakikalık (24 saatlik) veri simüle et
+      for (int i = 0; i < 1440; i++) {
+        largeList.add(SolarData(
+          time: base.add(Duration(minutes: i)),
+          ortamSicaklik: 20.0 + (i % 10),
+          ortamNem: 50.0,
+          panelSicaklik: 35.0,
+          akim: 5.0,
+          gerilim: 220.0,
+          isinim: 600.0,
+          rawGuc: 1100.0,
+        ));
+      }
+
+      final downsampled = ChartUtils.downsampleSeries(largeList, targetCount: 280);
+
+      // İndirgenmiş listenin uzunluğu hedef sayı civarında olmalı
+      expect(downsampled.length, 280);
+      // Ortalama güç değeri korunmuş olmalı
+      expect(downsampled.first.guc, closeTo(1100.0, 1.0));
+      // İlk ve son zaman sınırları doğru olmalı
+      expect(downsampled.first.time.isAfter(base.subtract(const Duration(minutes: 1))), isTrue);
+      expect(downsampled.last.time.isBefore(base.add(const Duration(minutes: 1441))), isTrue);
+    });
+
+    test('normalizeValue 0.1 ile 0.9 arasına sıkıştırır', () {
+      expect(ChartUtils.normalizeValue(10, 10, 100), 0.1);
+      expect(ChartUtils.normalizeValue(100, 10, 100), 0.9);
+      expect(ChartUtils.normalizeValue(55, 10, 100), closeTo(0.5, 0.01));
+    });
+
+    test('groupAndAverageBlocks boş girdi durumunda boş liste döndürür', () {
+      final result = ChartUtils.groupAndAverageBlocks([]);
+      expect(result, isEmpty);
+    });
+
+    test('groupAndAverageBlocks tek kayıt için veriyi ve rawGuc değerini korur', () {
+      final t = DateTime(2026, 10, 27, 14, 5, 30);
+      final single = SolarData(
+        time: t,
+        ortamSicaklik: 25.0,
+        ortamNem: 40.0,
+        panelSicaklik: 35.0,
+        akim: 5.0,
+        gerilim: 200.0,
+        isinim: 800.0,
+        rawGuc: 1050.0,
+      );
+
+      final result = ChartUtils.groupAndAverageBlocks([single]);
+      expect(result.length, 1);
+      final item = result.first;
+      expect(item.time, DateTime(2026, 10, 27, 14, 0));
+      expect(item.rawGuc, 1050.0);
+      expect(item.guc, 1050.0);
+      expect(item.ortamSicaklik, 25.0);
+      expect(item.akim, 5.0);
+      expect(item.gerilim, 200.0);
+    });
+
+    test('groupAndAverageBlocks aynı blokta çoklu kayıt olduğunda ortalama alır ve ortalama güç rawGuc ortalamasıdır (akim * gerilim değildir)', () {
+      final base = DateTime(2026, 10, 27, 10, 0, 0);
+      // 1. Kayıt: akim = 2, gerilim = 100 -> akim*gerilim = 200, rawGuc = 300
+      final r1 = SolarData(
+        time: base.add(const Duration(minutes: 2)),
+        ortamSicaklik: 20.0,
+        ortamNem: 50.0,
+        panelSicaklik: 30.0,
+        akim: 2.0,
+        gerilim: 100.0,
+        isinim: 400.0,
+        rawGuc: 300.0,
+      );
+
+      // 2. Kayıt: akim = 8, gerilim = 200 -> akim*gerilim = 1600, rawGuc = 700
+      final r2 = SolarData(
+        time: base.add(const Duration(minutes: 7)),
+        ortamSicaklik: 30.0,
+        ortamNem: 60.0,
+        panelSicaklik: 40.0,
+        akim: 8.0,
+        gerilim: 200.0,
+        isinim: 600.0,
+        rawGuc: 700.0,
+      );
+
+      final result = ChartUtils.groupAndAverageBlocks([r1, r2]);
+      expect(result.length, 1);
+      final block = result.first;
+
+      // Ortalama akım = (2 + 8) / 2 = 5.0
+      // Ortalama gerilim = (100 + 200) / 2 = 150.0
+      // Eğer avgAkim * avgGerilim yapılsaydı 5.0 * 150.0 = 750.0 çıkardı.
+      // Ancak kural gereği ortalama güç rawGuc ortalaması olmalıdır: (300 + 700) / 2 = 500.0!
+      expect(block.akim, 5.0);
+      expect(block.gerilim, 150.0);
+      expect(block.rawGuc, 500.0);
+      expect(block.guc, 500.0);
+      expect(block.guc, isNot(equals(block.akim * block.gerilim)));
+      expect(block.ortamSicaklik, 25.0);
+      expect(block.ortamNem, 55.0);
+      expect(block.panelSicaklik, 35.0);
+      expect(block.isinim, 500.0);
+    });
+
+    test('groupAndAverageBlocks rawGuc bulunmayan kayıtlarda akim * gerilim hesabını rawGuc olarak taşır', () {
+      final base = DateTime(2026, 10, 27, 11, 0, 0);
+      final r1 = SolarData(
+        time: base.add(const Duration(minutes: 1)),
+        ortamSicaklik: 20.0,
+        ortamNem: 50.0,
+        panelSicaklik: 30.0,
+        akim: 4.0,
+        gerilim: 100.0, // guc = 400
+        isinim: 400.0,
+      );
+      final r2 = SolarData(
+        time: base.add(const Duration(minutes: 8)),
+        ortamSicaklik: 20.0,
+        ortamNem: 50.0,
+        panelSicaklik: 30.0,
+        akim: 6.0,
+        gerilim: 100.0, // guc = 600
+        isinim: 400.0,
+      );
+
+      final result = ChartUtils.groupAndAverageBlocks([r1, r2]);
+      expect(result.length, 1);
+      final block = result.first;
+
+      // (400 + 600) / 2 = 500.0
+      expect(block.rawGuc, 500.0);
+      expect(block.guc, 500.0);
+    });
+  });
+}

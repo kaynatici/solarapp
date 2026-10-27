@@ -1,0 +1,12 @@
+{
+  "name": "firestore-rules-test",
+  "version": "1.0.0",
+  "description": "Firestore Security Rules unit tests",
+  "main": "firestore_rules.test.js",
+  "scripts": {
+    "test": "node --test firestore_rules.test.js"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^4.0.1"
+  }
+}

@@ -1,0 +1,832 @@
+import 'dart:async';
+import 'package:fl_chart/fl_chart.dart';
+import 'package:flutter/material.dart';
+
+import '../models/chart_config.dart';
+import '../models/report_constants.dart';
+import '../models/solar_data.dart';
+import '../services/live_series_service.dart';
+import '../utils/chart_utils.dart';
+
+class LiveChartCard extends StatefulWidget {
+  final ChartConfig config;
+  final LiveSeriesService liveService;
+  final VoidCallback? onSettingsTap;
+  final VoidCallback? onDeleteTap;
+  final ValueChanged<String>? onWindowChanged;
+  final bool canDelete;
+  final bool isVisible;
+
+  const LiveChartCard({
+    super.key,
+    required this.config,
+    required this.liveService,
+    this.onSettingsTap,
+    this.onDeleteTap,
+    this.onWindowChanged,
+    this.canDelete = false,
+    this.isVisible = true,
+  });
+
+  @override
+  State<LiveChartCard> createState() => _LiveChartCardState();
+}
+
+class _LiveChartCardState extends State<LiveChartCard> with SingleTickerProviderStateMixin {
+  Timer? _tickingTimer;
+  DateTime _currentNow = DateTime.now();
+  bool _isInteracting = false;
+
+  // Y ekseni yumuşatma (histerezis) sınırları
+  double? _cachedMinY;
+  double? _cachedMaxY;
+
+  // Canlı rozeti nabız animasyonu
+  late AnimationController _pulseController;
+  late Animation<double> _pulseAnimation;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.liveService.addListener(_onServiceUpdate);
+
+    _pulseController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1400),
+    )..repeat(reverse: true);
+
+    _pulseAnimation = Tween<double>(begin: 0.35, end: 1.0).animate(
+      CurvedAnimation(parent: _pulseController, curve: Curves.easeInOut),
+    );
+
+    _startTickingTimer();
+  }
+
+  @override
+  void didUpdateWidget(covariant LiveChartCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.liveService != widget.liveService) {
+      oldWidget.liveService.removeListener(_onServiceUpdate);
+      widget.liveService.addListener(_onServiceUpdate);
+    }
+    if (oldWidget.isVisible != widget.isVisible) {
+      if (widget.isVisible) {
+        _startTickingTimer();
+      } else {
+        _tickingTimer?.cancel();
+      }
+    }
+    if (oldWidget.config.timeWindow != widget.config.timeWindow) {
+      _startTickingTimer();
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.liveService.removeListener(_onServiceUpdate);
+    _tickingTimer?.cancel();
+    _pulseController.dispose();
+    super.dispose();
+  }
+
+  void _onServiceUpdate() {
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
+  void _startTickingTimer() {
+    _tickingTimer?.cancel();
+    if (!widget.isVisible) return;
+
+    Duration tickInterval;
+    switch (widget.config.timeWindow) {
+      case '15dk':
+        tickInterval = const Duration(seconds: 1);
+        break;
+      case '6sa':
+        tickInterval = const Duration(seconds: 5);
+        break;
+      case '24sa':
+        tickInterval = const Duration(seconds: 10);
+        break;
+      case '1sa':
+      default:
+        tickInterval = const Duration(seconds: 2);
+        break;
+    }
+
+    _tickingTimer = Timer.periodic(tickInterval, (_) {
+      // Kullanıcı grafikle etkileşimde (dokunma/inceleme) iken ekseni dondur
+      if (!_isInteracting && mounted) {
+        setState(() {
+          _currentNow = DateTime.now();
+        });
+      }
+    });
+  }
+
+  Duration get _windowDuration => widget.config.windowDuration;
+
+  @override
+  Widget build(BuildContext context) {
+    final bool isDark = Theme.of(context).brightness == Brightness.dark;
+    const Color kPrimary = Color(0xFF00897B);
+    final Color kTextDark = isDark ? const Color(0xFFE0E0E0) : const Color(0xFF263238);
+    final Color kSubText = isDark ? const Color(0xFF9E9E9E) : const Color(0xFF757575);
+
+    final rawList = widget.liveService.series;
+    final List<SolarData> dataList = rawList.length > 300
+        ? ChartUtils.downsampleSeries(rawList, targetCount: 280)
+        : rawList;
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: Theme.of(context).cardColor,
+        borderRadius: BorderRadius.circular(24),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.04),
+            blurRadius: 20,
+            offset: const Offset(0, 10),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // 1. Başlık, Canlı Rozeti ve Eylemler
+          _buildHeader(isDark, kPrimary, kTextDark),
+          const SizedBox(height: 12),
+
+          // 2. Zaman Penceresi Seçici & Son Değer Barı
+          _buildMetricsAndWindowBar(isDark, kPrimary, kTextDark, kSubText),
+          const SizedBox(height: 16),
+
+          // 3. Grafik Alanı veya Yükleniyor / Boş Durum
+          AspectRatio(
+            aspectRatio: 1.35,
+            child: _buildChartContent(dataList, isDark, kPrimary, kSubText),
+          ),
+          const SizedBox(height: 14),
+
+          // 4. Lejant
+          _buildLegend(isDark),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHeader(bool isDark, Color kPrimary, Color kTextDark) {
+    String title = widget.config.y1Parameter;
+    if (widget.config.y2Parameter != null && widget.config.y2Parameter != 'Yok') {
+      title += ' ve ${widget.config.y2Parameter}';
+    }
+    title += ' / ${widget.config.xParameter}';
+    if (widget.config.isNormalized) {
+      title = '[Normalize] $title';
+    }
+
+    return Row(
+      children: [
+        // Sol ikon
+        Container(
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(
+            color: isDark ? const Color(0xFF004D40) : const Color(0xFFE0F2F1),
+            shape: BoxShape.circle,
+          ),
+          child: const Icon(Icons.show_chart_rounded, color: Color(0xFF00897B), size: 20),
+        ),
+        const SizedBox(width: 12),
+        // Başlık
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: kTextDark,
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 3),
+              _buildLiveBadge(),
+            ],
+          ),
+        ),
+        // Ayarlar Butonu (Bottom Sheet açar)
+        if (widget.onSettingsTap != null)
+          IconButton(
+            onPressed: widget.onSettingsTap,
+            icon: const Icon(Icons.tune_rounded, size: 20),
+            tooltip: 'Grafik Ayarları',
+            visualDensity: VisualDensity.compact,
+            color: isDark ? Colors.grey[300] : Colors.grey[700],
+          ),
+        // Silme Butonu
+        if (widget.canDelete && widget.onDeleteTap != null)
+          IconButton(
+            onPressed: widget.onDeleteTap,
+            icon: const Icon(Icons.delete_outline_rounded, size: 20, color: Colors.red),
+            tooltip: 'Grafiği Sil',
+            visualDensity: VisualDensity.compact,
+          ),
+      ],
+    );
+  }
+
+  Widget _buildLiveBadge() {
+    final service = widget.liveService;
+    final DateTime now = DateTime.now();
+    final DateTime? lastTime = service.lastDataTime ?? service.latestData?.time;
+
+    final bool night = isNightMode(lastTime, now);
+    final bool stale = isDataStale(lastTime, now);
+
+    String label = 'Canlı';
+    Color badgeColor = const Color(0xFF00897B);
+
+    if (!service.isConnected) {
+      label = 'Bağlantı Yok';
+      badgeColor = Colors.orange;
+    } else if (night) {
+      label = 'Gece Modu';
+      badgeColor = const Color(0xFF5C6BC0);
+    } else if (stale) {
+      label = 'Veri Bekleniyor';
+      badgeColor = Colors.grey;
+    }
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        FadeTransition(
+          opacity: _pulseAnimation,
+          child: Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(
+              color: badgeColor,
+              shape: BoxShape.circle,
+              boxShadow: [
+                BoxShadow(
+                  color: badgeColor.withValues(alpha: 0.5),
+                  blurRadius: 4,
+                  spreadRadius: 1,
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(width: 6),
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.bold,
+            color: badgeColor,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildMetricsAndWindowBar(
+    bool isDark,
+    Color kPrimary,
+    Color kTextDark,
+    Color kSubText,
+  ) {
+    final service = widget.liveService;
+    final latest = service.latestData;
+    final prev = service.series.length > 1 ? service.series[service.series.length - 2] : null;
+
+    final y1Val = latest != null ? ChartUtils.getValue(latest, widget.config.y1Parameter) : null;
+    final y1Prev = prev != null ? ChartUtils.getValue(prev, widget.config.y1Parameter) : null;
+    final y1Diff = (y1Val != null && y1Prev != null) ? (y1Val - y1Prev) : null;
+
+    final bool hasY2 = widget.config.y2Parameter != null && widget.config.y2Parameter != 'Yok';
+    final y2Val = (hasY2 && latest != null) ? ChartUtils.getValue(latest, widget.config.y2Parameter!) : null;
+    final y2Prev = (hasY2 && prev != null) ? ChartUtils.getValue(prev, widget.config.y2Parameter!) : null;
+    final y2Diff = (y2Val != null && y2Prev != null) ? (y2Val - y2Prev) : null;
+
+    return Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 12,
+      runSpacing: 8,
+      children: [
+        // Son Değerler ve Trendler (Y1 ve varsa Y2)
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (y1Val != null) ...[
+              Text(
+                '${widget.config.y1Parameter}: ',
+                style: TextStyle(fontSize: 13, color: kSubText, fontWeight: FontWeight.w600),
+              ),
+              Text(
+                '${y1Val.toStringAsFixed(1)} ${ChartUtils.getUnit(widget.config.y1Parameter)}',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w900,
+                  color: widget.config.y1Color,
+                ),
+              ),
+              if (y1Diff != null && y1Diff.abs() >= 0.05) ...[
+                const SizedBox(width: 4),
+                Icon(
+                  y1Diff >= 0 ? Icons.arrow_drop_up_rounded : Icons.arrow_drop_down_rounded,
+                  color: y1Diff >= 0 ? Colors.green : Colors.red,
+                  size: 20,
+                ),
+                Text(
+                  '${y1Diff >= 0 ? '+' : ''}${y1Diff.toStringAsFixed(1)}',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.bold,
+                    color: y1Diff >= 0 ? Colors.green : Colors.red,
+                  ),
+                ),
+              ],
+            ],
+            if (hasY2 && y2Val != null) ...[
+              const SizedBox(width: 14),
+              Text(
+                '${widget.config.y2Parameter}: ',
+                style: TextStyle(fontSize: 13, color: kSubText, fontWeight: FontWeight.w600),
+              ),
+              Text(
+                '${y2Val.toStringAsFixed(1)} ${ChartUtils.getUnit(widget.config.y2Parameter!)}',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w900,
+                  color: widget.config.y2Color ?? Colors.blue,
+                ),
+              ),
+              if (y2Diff != null && y2Diff.abs() >= 0.05) ...[
+                const SizedBox(width: 4),
+                Icon(
+                  y2Diff >= 0 ? Icons.arrow_drop_up_rounded : Icons.arrow_drop_down_rounded,
+                  color: y2Diff >= 0 ? Colors.green : Colors.red,
+                  size: 20,
+                ),
+                Text(
+                  '${y2Diff >= 0 ? '+' : ''}${y2Diff.toStringAsFixed(1)}',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.bold,
+                    color: y2Diff >= 0 ? Colors.green : Colors.red,
+                  ),
+                ),
+              ],
+            ],
+          ],
+        ),
+
+        // Zaman Penceresi Seçicisi (15 dk / 1 sa / 6 sa / 24 sa)
+        _buildWindowSelector(isDark, kPrimary),
+      ],
+    );
+  }
+
+  Widget _buildWindowSelector(bool isDark, Color kPrimary) {
+    const windows = ['15dk', '1sa', '6sa', '24sa'];
+    return Container(
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF1E1E1E) : Colors.grey.shade100,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: windows.map((w) {
+          final bool isSelected = widget.config.timeWindow == w;
+          return InkWell(
+            onTap: () {
+              if (isSelected) return;
+              widget.config.timeWindow = w;
+              widget.liveService.setWindow(widget.config.windowDuration);
+              widget.onWindowChanged?.call(w);
+              _startTickingTimer();
+              setState(() {});
+            },
+            borderRadius: BorderRadius.circular(9),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              decoration: BoxDecoration(
+                color: isSelected ? kPrimary : Colors.transparent,
+                borderRadius: BorderRadius.circular(9),
+              ),
+              child: Text(
+                w,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                  color: isSelected ? Colors.white : (isDark ? Colors.grey[400] : Colors.grey[700]),
+                ),
+              ),
+            ),
+          );
+        }).toList(),
+      ),
+    );
+  }
+
+  Widget _buildChartContent(
+    List<SolarData> dataList,
+    bool isDark,
+    Color kPrimary,
+    Color kSubText,
+  ) {
+    if (widget.liveService.isLoading && dataList.isEmpty) {
+      return Center(child: CircularProgressIndicator(color: kPrimary));
+    }
+
+    if (widget.liveService.errorMessage != null && dataList.isEmpty) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.cloud_off_rounded, color: Colors.orange, size: 36),
+            const SizedBox(height: 8),
+            Text(
+              'Bağlantı kesildi veya veri alınamadı',
+              style: TextStyle(fontSize: 13, color: kSubText),
+            ),
+            const SizedBox(height: 8),
+            TextButton.icon(
+              onPressed: () => widget.liveService.initialize(initialWindow: _windowDuration),
+              icon: const Icon(Icons.refresh, size: 16),
+              label: const Text('Tekrar Dene'),
+              style: TextButton.styleFrom(foregroundColor: kPrimary),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (dataList.isEmpty) {
+      return Center(
+        child: Text(
+          'Seçili pencerede ölçüm verisi bulunmuyor',
+          style: TextStyle(fontSize: 13, color: kSubText),
+        ),
+      );
+    }
+
+    return LineChart(
+      _generateLineChartData(dataList, isDark),
+      duration: const Duration(milliseconds: 100),
+      curve: Curves.linear,
+    );
+  }
+
+  LineChartData _generateLineChartData(List<SolarData> dataList, bool isDark) {
+    final Color gridColor = isDark ? Colors.white.withValues(alpha: 0.08) : Colors.black.withValues(alpha: 0.06);
+    final Color axisTextColor = isDark ? const Color(0xFFB0B0B0) : const Color(0xFF5F6368);
+
+    final bool isTimeX = widget.config.xParameter == 'Zaman';
+    final bool hasY2 = widget.config.y2Parameter != null && widget.config.y2Parameter != 'Yok';
+
+    List<double> y1Raw = [];
+    List<double> y2Raw = [];
+    List<double> xRaw = [];
+
+    for (final d in dataList) {
+      y1Raw.add(ChartUtils.getValue(d, widget.config.y1Parameter));
+      if (hasY2) {
+        y2Raw.add(ChartUtils.getValue(d, widget.config.y2Parameter!));
+      }
+      if (!isTimeX) {
+        xRaw.add(ChartUtils.getValue(d, widget.config.xParameter));
+      }
+    }
+
+    // Min ve Max Y değerleri
+    double y1Min = y1Raw.isNotEmpty ? y1Raw.reduce((a, b) => a < b ? a : b) : 0;
+    double y1Max = y1Raw.isNotEmpty ? y1Raw.reduce((a, b) => a > b ? a : b) : 0;
+    double y2Min = y2Raw.isNotEmpty ? y2Raw.reduce((a, b) => a < b ? a : b) : 0;
+    double y2Max = y2Raw.isNotEmpty ? y2Raw.reduce((a, b) => a > b ? a : b) : 0;
+
+    // Y Ekseni Sınırları & Histerezis
+    double minY = 0.0;
+    double maxY = 1.0;
+
+    if (widget.config.isNormalized) {
+      minY = 0.0;
+      maxY = 1.0;
+    } else {
+      double dataMin = y1Min;
+      double dataMax = y1Max;
+      if (hasY2) {
+        if (y2Min < dataMin) dataMin = y2Min;
+        if (y2Max > dataMax) dataMax = y2Max;
+      }
+
+      double span = (dataMax - dataMin).abs();
+      if (span == 0) span = dataMax.abs() > 0 ? dataMax.abs() * 0.2 : 10.0;
+
+      double targetMinY = dataMin - (span * 0.12);
+      double targetMaxY = dataMax + (span * 0.12);
+
+      // Histerezis: sınırlar yalnızca veriler mevcut ekseni aştığında veya
+      // eksen veriden çok uzaklaştığında (%25 sapma) güncellenir.
+      if (_cachedMinY == null || _cachedMaxY == null) {
+        _cachedMinY = targetMinY;
+        _cachedMaxY = targetMaxY;
+      } else {
+        if (dataMin < _cachedMinY! || dataMin > _cachedMinY! + (span * 0.3)) {
+          _cachedMinY = targetMinY;
+        }
+        if (dataMax > _cachedMaxY! || dataMax < _cachedMaxY! - (span * 0.3)) {
+          _cachedMaxY = targetMaxY;
+        }
+      }
+
+      minY = _cachedMinY!;
+      maxY = _cachedMaxY!;
+      if (maxY <= minY) maxY = minY + 10;
+    }
+
+    // X Ekseni Sınırları
+    double minX = 0;
+    double maxX = 1;
+    double xInterval = 1;
+
+    if (isTimeX) {
+      minX = _currentNow.subtract(_windowDuration).millisecondsSinceEpoch.toDouble();
+      maxX = _currentNow.millisecondsSinceEpoch.toDouble();
+      switch (widget.config.timeWindow) {
+        case '15dk':
+          xInterval = 3 * 60 * 1000.0; // 3 dk
+          break;
+        case '6sa':
+          xInterval = 60 * 60 * 1000.0; // 1 saat
+          break;
+        case '24sa':
+          xInterval = 4 * 3600 * 1000.0; // 4 saat
+          break;
+        case '1sa':
+        default:
+          xInterval = 10 * 60 * 1000.0; // 10 dk
+          break;
+      }
+    } else {
+      minX = xRaw.isNotEmpty ? xRaw.reduce((a, b) => a < b ? a : b) : 0;
+      maxX = xRaw.isNotEmpty ? xRaw.reduce((a, b) => a > b ? a : b) : 1;
+      if (minX == maxX) {
+        minX -= 1;
+        maxX += 1;
+      }
+      final margin = (maxX - minX) * 0.05;
+      minX -= margin;
+      maxX += margin;
+      xInterval = (maxX - minX) > 5 ? (maxX - minX) / 5 : 1.0;
+    }
+
+    // Spotlar ve Kesinti (Gap) Tespiti
+    final List<FlSpot> y1Spots = [];
+    final List<FlSpot> y2Spots = [];
+    DateTime? prevTime;
+
+    for (int i = 0; i < dataList.length; i++) {
+      final d = dataList[i];
+      final double rawY1 = ChartUtils.getValue(d, widget.config.y1Parameter);
+      final double y1Val = widget.config.isNormalized
+          ? ChartUtils.normalizeValue(rawY1, y1Min, y1Max)
+          : rawY1;
+
+      double? y2Val;
+      if (hasY2) {
+        final double rawY2 = ChartUtils.getValue(d, widget.config.y2Parameter!);
+        y2Val = widget.config.isNormalized
+            ? ChartUtils.normalizeValue(rawY2, y2Min, y2Max)
+            : rawY2;
+      }
+
+      if (isTimeX) {
+        // Beklenen aralığın 2.5 katından uzun bir süre veri gelmediyse çizgiyi kes
+        if (prevTime != null && SolarSeriesBuffer.isGap(prevTime, d.time)) {
+          y1Spots.add(FlSpot.nullSpot);
+          if (hasY2) y2Spots.add(FlSpot.nullSpot);
+        }
+
+        final double xVal = d.time.millisecondsSinceEpoch.toDouble();
+        y1Spots.add(FlSpot(xVal, y1Val));
+        if (hasY2 && y2Val != null) {
+          y2Spots.add(FlSpot(xVal, y2Val));
+        }
+        prevTime = d.time;
+      } else {
+        final double xVal = ChartUtils.getValue(d, widget.config.xParameter);
+        y1Spots.add(FlSpot(xVal, y1Val));
+        if (hasY2 && y2Val != null) {
+          y2Spots.add(FlSpot(xVal, y2Val));
+        }
+      }
+    }
+
+    if (!isTimeX) {
+      y1Spots.sort((a, b) => a.x.compareTo(b.x));
+      if (hasY2) y2Spots.sort((a, b) => a.x.compareTo(b.x));
+    }
+
+    final double yInterval = widget.config.isNormalized
+        ? 0.2
+        : ((maxY - minY) > 10 ? ((maxY - minY) / 5).ceilToDouble() : 1.0);
+
+    return LineChartData(
+      lineTouchData: LineTouchData(
+        handleBuiltInTouches: true,
+        touchCallback: (FlTouchEvent event, LineTouchResponse? response) {
+          if (event is FlPanDownEvent || event is FlLongPressStart || event is FlTapDownEvent) {
+            _isInteracting = true;
+          } else if (event is FlPanEndEvent ||
+              event is FlLongPressEnd ||
+              event is FlTapUpEvent ||
+              event is FlPointerHoverEvent) {
+            if (response == null ||
+                response.lineBarSpots == null ||
+                response.lineBarSpots!.isEmpty) {
+              _isInteracting = false;
+            }
+          }
+        },
+        touchTooltipData: LineTouchTooltipData(
+          getTooltipColor: (spot) => isDark ? const Color(0xFF2C2C2C) : Colors.white,
+          getTooltipItems: (touchedSpots) {
+            return touchedSpots.map((spot) {
+              if (!spot.x.isNaN && !spot.y.isNaN) {
+                bool isY1 = spot.barIndex == 0;
+                String param = isY1 ? widget.config.y1Parameter : (widget.config.y2Parameter ?? '');
+                String unit = ChartUtils.getUnit(param);
+
+                String xStr = '';
+                if (isTimeX) {
+                  final dt = DateTime.fromMillisecondsSinceEpoch(spot.x.round());
+                  xStr = ChartUtils.formatTimeOnly(dt);
+                } else {
+                  xStr = '${spot.x.toStringAsFixed(1)} ${ChartUtils.getUnit(widget.config.xParameter)}';
+                }
+
+                double displayVal = spot.y;
+                if (widget.config.isNormalized) {
+                  final norm = (spot.y - 0.1) / 0.8;
+                  displayVal = isY1 ? (norm * (y1Max - y1Min) + y1Min) : (norm * (y2Max - y2Min) + y2Min);
+                }
+
+                String tooltipText = 'X: $xStr\n$param: ${displayVal.toStringAsFixed(2)} $unit';
+                if (widget.config.isNormalized) {
+                  tooltipText += '\nNormalize: ${spot.y.toStringAsFixed(2)}';
+                }
+
+                return LineTooltipItem(
+                  tooltipText,
+                  TextStyle(
+                    color: isY1 ? widget.config.y1Color : (widget.config.y2Color ?? Colors.blue),
+                    fontWeight: FontWeight.bold,
+                    fontSize: 12,
+                  ),
+                );
+              }
+              return null;
+            }).whereType<LineTooltipItem>().toList();
+          },
+        ),
+      ),
+      gridData: FlGridData(
+        show: true,
+        drawVerticalLine: true,
+        horizontalInterval: yInterval > 0 ? yInterval : 1,
+        verticalInterval: xInterval > 0 ? xInterval : 1,
+        getDrawingHorizontalLine: (v) => FlLine(color: gridColor, strokeWidth: 1),
+        getDrawingVerticalLine: (v) => FlLine(color: gridColor.withValues(alpha: 0.5), strokeWidth: 1),
+      ),
+      titlesData: FlTitlesData(
+        topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+        rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+        leftTitles: AxisTitles(
+          sideTitles: SideTitles(
+            showTitles: true,
+            reservedSize: 42,
+            interval: yInterval > 0 ? yInterval : 1,
+            getTitlesWidget: (value, meta) {
+              if (value < minY || value > maxY) return const SizedBox.shrink();
+              return Padding(
+                padding: const EdgeInsets.only(right: 6.0),
+                child: Text(
+                  widget.config.isNormalized ? value.toStringAsFixed(1) : value.toInt().toString(),
+                  style: TextStyle(fontSize: 10, color: axisTextColor),
+                ),
+              );
+            },
+          ),
+        ),
+        bottomTitles: AxisTitles(
+          sideTitles: SideTitles(
+            showTitles: true,
+            reservedSize: 32,
+            interval: xInterval > 0 ? xInterval : 1,
+            getTitlesWidget: (value, meta) {
+              if (isTimeX) {
+                final dt = DateTime.fromMillisecondsSinceEpoch(value.round());
+                return Padding(
+                  padding: const EdgeInsets.only(top: 6.0),
+                  child: Text(
+                    ChartUtils.formatTimeOnly(dt),
+                    style: TextStyle(fontSize: 10, color: axisTextColor),
+                  ),
+                );
+              }
+              return Padding(
+                padding: const EdgeInsets.only(top: 6.0),
+                child: Text(
+                  value.toStringAsFixed(1),
+                  style: TextStyle(fontSize: 10, color: axisTextColor),
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+      borderData: FlBorderData(
+        show: true,
+        border: Border.all(color: gridColor),
+      ),
+      clipData: const FlClipData.all(),
+      minX: minX,
+      maxX: maxX,
+      minY: minY,
+      maxY: maxY,
+      lineBarsData: [
+        LineChartBarData(
+          spots: y1Spots,
+          isCurved: false,
+          color: widget.config.y1Color,
+          barWidth: 2.2,
+          isStrokeCapRound: true,
+          dotData: const FlDotData(show: false),
+          belowBarData: BarAreaData(
+            show: true,
+            color: widget.config.y1Color.withValues(alpha: 0.12),
+          ),
+        ),
+        if (hasY2)
+          LineChartBarData(
+            spots: y2Spots,
+            isCurved: false,
+            color: widget.config.y2Color ?? Colors.blue,
+            barWidth: 2.2,
+            isStrokeCapRound: true,
+            dotData: const FlDotData(show: false),
+            belowBarData: BarAreaData(
+              show: true,
+              color: (widget.config.y2Color ?? Colors.blue).withValues(alpha: 0.12),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildLegend(bool isDark) {
+    return Wrap(
+      spacing: 16,
+      alignment: WrapAlignment.center,
+      children: [
+        _buildLegendItem(widget.config.y1Parameter, widget.config.y1Color, isDark),
+        if (widget.config.y2Parameter != null && widget.config.y2Parameter != 'Yok')
+          _buildLegendItem(widget.config.y2Parameter!, widget.config.y2Color ?? Colors.blue, isDark),
+      ],
+    );
+  }
+
+  Widget _buildLegendItem(String label, Color color, bool isDark) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 12,
+          height: 12,
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+        ),
+        const SizedBox(width: 6),
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: 12,
+            color: isDark ? const Color(0xFFE0E0E0) : const Color(0xFF263238),
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ],
+    );
+  }
+}

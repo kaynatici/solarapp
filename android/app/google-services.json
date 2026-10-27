@@ -1,0 +1,49 @@
+{
+  "project_info": {
+    "project_number": "420492631738",
+    "firebase_url": "https://gunesproje2-default-rtdb.europe-west1.firebasedatabase.app",
+    "project_id": "gunesproje2",
+    "storage_bucket": "gunesproje2.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:420492631738:android:1353d6b319a56d35c0ac83",
+        "android_client_info": {
+          "package_name": "com.Gunesproje2"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBZ4a-Relerwtas48rDcziCHhR9B7WLiB8"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:420492631738:android:04cb05d1efb03493c0ac83",
+        "android_client_info": {
+          "package_name": "com.example.solar_app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBZ4a-Relerwtas48rDcziCHhR9B7WLiB8"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

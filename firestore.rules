@@ -1,0 +1,45 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Kullanıcının sistemde yetkili olup olmadığını kontrol eden yardımcı fonksiyon
+    function isAuthorized() {
+      return request.auth != null &&
+        exists(/databases/$(database)/documents/kullanicilar/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/kullanicilar/$(request.auth.uid)).data.get('yetkili', false) == true;
+    }
+
+    // bildirimler koleksiyonu
+    // - Okuma: yalnızca yetkili kullanıcılara açık (isAuthorized())
+    // - Güncelleme: yetkili kullanıcı SADECE 'okundu' alanını güncelleyebilir ve yeni değer yalnızca true olabilir
+    // - Oluşturma/Silme: yalnızca backend/admin SDK yetkili
+    match /bildirimler/{docId} {
+      allow read: if isAuthorized();
+      allow update: if isAuthorized() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['okundu']) &&
+        request.resource.data.okundu == true;
+      allow create, delete: if false;
+    }
+
+    // sensorVerisi koleksiyonu (ve alt koleksiyonları dakikalik, saatlik vb.)
+    // - Okuma: yalnızca yetkili kullanıcıya açık (isAuthorized())
+    // - Yazma: istemci doğrudan yazamaz (backend / Admin SDK yazar)
+    match /sensorVerisi/{document=**} {
+      allow read: if isAuthorized();
+      allow write: if false;
+    }
+
+    // kullanicilar koleksiyonu (FCM token vb. kullanıcı profil bilgileri)
+    // - Kullanıcı sadece kendi belgesini (kullanicilar/{uid}) okuyabilir
+    // - Kullanıcı create ve update sırasında 'yetkili' alanını belirleyemez ve değiştiremez (kendini yetkilendirme açığı kapalı)
+    // - FCM token, email ve sonGuncelleme alanlarının kaydedilmesi/güncellenmesi serbesttir
+    match /kullanicilar/{userId} {
+      allow read: if request.auth != null && request.auth.uid == userId;
+      allow create: if request.auth != null && request.auth.uid == userId &&
+        !('yetkili' in request.resource.data);
+      allow update: if request.auth != null && request.auth.uid == userId &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['yetkili']);
+      allow delete: if false;
+    }
+  }
+}
