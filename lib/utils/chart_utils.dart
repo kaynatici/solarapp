@@ -123,6 +123,13 @@ class ChartUtils {
     return 0.1 + (norm * 0.8);
   }
 
+  static List<double> getNormalizedValues(List<double> values) {
+    if (values.isEmpty) return [];
+    double min = values.reduce((a, b) => a < b ? a : b);
+    double max = values.reduce((a, b) => a > b ? a : b);
+    return values.map((v) => normalizeValue(v, min, max)).toList();
+  }
+
   static String formatTimeOnly(DateTime time) {
     final hour = time.hour.toString().padLeft(2, '0');
     final minute = time.minute.toString().padLeft(2, '0');

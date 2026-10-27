@@ -94,9 +94,6 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
   List<ChartConfig> chartConfigs = [];
   // Geçmiş Sayfası Yapılandırması (Saatlik veriler)
   List<ChartConfig> historyChartConfigs = [];
-  final List<String> xAxisOptions = ['Zaman', 'Gerilim', 'Akım', 'Güç', 'Ortam Sıcaklığı', 'Ortam Nemi', 'Panel Sıcaklığı', 'Işınım'];
-  final List<String> yAxisOptions = ['Gerilim', 'Akım', 'Güç', 'Ortam Sıcaklığı', 'Ortam Nemi', 'Panel Sıcaklığı', 'Işınım'];
-  final List<String> colorOptions = ['Teal', 'Yeşil', 'Pembe', 'Mavi', 'Kırmızı', 'Sarı', 'Mor', 'Siyah'];
 
   // Raporlar Sayfası Durumu
   String selectedReportType = ReportType.aylik; 
@@ -2239,74 +2236,6 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
     );
   }
 
-  double getValue(SolarData? data, String parameter) {
-    if (data == null) return 0;
-    switch (parameter) {
-      case 'Gerilim': return data.gerilim;
-      case 'Akım': return data.akim;
-      case 'Güç': return data.guc;
-      case 'Ortam Sıcaklığı': return data.ortamSicaklik;
-      case 'Ortam Nemi': return data.ortamNem;
-      case 'Panel Sıcaklığı': return data.panelSicaklik;
-      case 'Işınım': return data.isinim;
-      default: return 0;
-    }
-  }
-
-  String getUnit(String parameter) {
-    switch (parameter) {
-      case 'Gerilim': return 'V';
-      case 'Akım': return 'A';
-      case 'Güç': return 'W';
-      case 'Ortam Sıcaklığı': return '°C';
-      case 'Ortam Nemi': return '%';
-      case 'Panel Sıcaklığı': return '°C';
-      case 'Işınım': return 'W/m²';
-      default: return '';
-    }
-  }
-
-  Color getColorFromName(String colorName) {
-    switch (colorName) {
-      case 'Turuncu': return Colors.orange;
-      case 'Yeşil': return Colors.green;
-      case 'Pembe': return Colors.pink;
-      case 'Mavi': return Colors.blue;
-      case 'Kırmızı': return Colors.red;
-      case 'Sarı': return Colors.amber;
-      case 'Mor': return Colors.purple;
-      case 'Siyah': return Colors.black;
-      case 'Teal': return const Color(0xFF00897B);
-      default: return const Color(0xFF00897B);
-    }
-  }
-
-  String getColorName(Color color) {
-    if (color == Colors.orange) return 'Turuncu';
-    if (color == Colors.green) return 'Yeşil';
-    if (color == Colors.pink) return 'Pembe';
-    if (color == Colors.blue) return 'Mavi';
-    if (color == Colors.red) return 'Kırmızı';
-    if (color == Colors.amber) return 'Sarı';
-    if (color == Colors.purple) return 'Mor';
-    if (color == Colors.black) return 'Siyah';
-    if (color == const Color(0xFF00897B)) return 'Teal';
-    return 'Teal';
-  }
-
-  double normalizeValue(double value, double min, double max) {
-    if (max == min) return 0.5;
-    double norm = (value - min) / (max - min);
-    // 0.1 ile 0.9 arasına sıkıştır (Kenarlara yapışmaması için %10 pay bırakır)
-    return 0.1 + (norm * 0.8);
-  }
-
-  List<double> getNormalizedValues(List<double> values) {
-    if (values.isEmpty) return [];
-    double min = values.reduce((a, b) => a < b ? a : b);
-    double max = values.reduce((a, b) => a > b ? a : b);
-    return values.map((v) => normalizeValue(v, min, max)).toList();
-  }
 
   Widget _chartDashboard() {
     return Column(
@@ -2436,38 +2365,38 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
                       spacing: 16,
                       runSpacing: 16,
                       children: [
-                        _buildDropdown('X Ekseni', config.xParameter, xAxisOptions, (val) {
+                        _buildDropdown('X Ekseni', config.xParameter, ChartUtils.xAxisOptions, (val) {
                           if (val != null) {
                             setSheetState(() => config.xParameter = val);
                             setState(() {});
                             _saveSettings();
                           }
                         }),
-                        _buildDropdown('Y1 Ekseni', config.y1Parameter, yAxisOptions, (val) {
+                        _buildDropdown('Y1 Ekseni', config.y1Parameter, ChartUtils.yAxisOptions, (val) {
                           if (val != null) {
                             setSheetState(() => config.y1Parameter = val);
                             setState(() {});
                             _saveSettings();
                           }
                         }),
-                        _buildDropdown('Y2 Ekseni (Opsiyonel)', config.y2Parameter ?? 'Yok', ['Yok', ...yAxisOptions], (val) {
+                        _buildDropdown('Y2 Ekseni (Opsiyonel)', config.y2Parameter ?? 'Yok', ['Yok', ...ChartUtils.yAxisOptions], (val) {
                           setSheetState(() {
                             config.y2Parameter = (val == 'Yok') ? null : val;
                           });
                           setState(() {});
                           _saveSettings();
                         }),
-                        _buildDropdown('Y1 Rengi', getColorName(config.y1Color), colorOptions, (val) {
+                        _buildDropdown('Y1 Rengi', ChartUtils.getColorName(config.y1Color), ChartUtils.colorOptions, (val) {
                           if (val != null) {
-                            setSheetState(() => config.y1Color = getColorFromName(val));
+                            setSheetState(() => config.y1Color = ChartUtils.getColorFromName(val));
                             setState(() {});
                             _saveSettings();
                           }
                         }),
                         if (config.y2Parameter != null && config.y2Parameter != 'Yok')
-                          _buildDropdown('Y2 Rengi', getColorName(config.y2Color ?? Colors.blue), colorOptions, (val) {
+                          _buildDropdown('Y2 Rengi', ChartUtils.getColorName(config.y2Color ?? Colors.blue), ChartUtils.colorOptions, (val) {
                             if (val != null) {
-                              setSheetState(() => config.y2Color = getColorFromName(val));
+                              setSheetState(() => config.y2Color = ChartUtils.getColorFromName(val));
                               setState(() {});
                               _saveSettings();
                             }
@@ -2659,32 +2588,32 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
             runSpacing: 16,
             crossAxisAlignment: WrapCrossAlignment.end,
             children: [
-              _buildDropdown('X Ekseni', config.xParameter, xAxisOptions,
+              _buildDropdown('X Ekseni', config.xParameter, ChartUtils.xAxisOptions,
                   (val) {
                 setState(() => config.xParameter = val!);
                 _saveSettings();
               }),
-              _buildDropdown('Y1 Ekseni', config.y1Parameter, yAxisOptions,
+              _buildDropdown('Y1 Ekseni', config.y1Parameter, ChartUtils.yAxisOptions,
                   (val) {
                 setState(() => config.y1Parameter = val!);
                 _saveSettings();
               }),
               _buildDropdown('Y2 Ekseni (Opsiyonel)', config.y2Parameter ?? 'Yok',
-                  ['Yok', ...yAxisOptions], (val) {
+                  ['Yok', ...ChartUtils.yAxisOptions], (val) {
                 setState(() {
                   config.y2Parameter = (val == 'Yok') ? null : val;
                 });
                 _saveSettings();
               }),
-              _buildDropdown('Y1 Rengi', getColorName(config.y1Color), colorOptions,
+              _buildDropdown('Y1 Rengi', ChartUtils.getColorName(config.y1Color), ChartUtils.colorOptions,
                   (val) {
-                setState(() => config.y1Color = getColorFromName(val!));
+                setState(() => config.y1Color = ChartUtils.getColorFromName(val!));
                 _saveSettings();
               }),
               if (config.y2Parameter != null && config.y2Parameter != 'Yok')
-                _buildDropdown('Y2 Rengi', getColorName(config.y2Color ?? Colors.blue),
-                    colorOptions, (val) {
-                  setState(() => config.y2Color = getColorFromName(val!));
+                _buildDropdown('Y2 Rengi', ChartUtils.getColorName(config.y2Color ?? Colors.blue),
+                    ChartUtils.colorOptions, (val) {
+                  setState(() => config.y2Color = ChartUtils.getColorFromName(val!));
                   _saveSettings();
                 }),
               Column(
@@ -2768,13 +2697,13 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
     for (int i = 0; i < dataList.length; i++) {
       var data = dataList[i];
       if (data == null) continue; // Null verileri grafik hesaplamasında atla
-      double xVal = config.xParameter == 'Zaman' ? i.toDouble() : getValue(data, config.xParameter);
+      double xVal = config.xParameter == 'Zaman' ? i.toDouble() : ChartUtils.getValue(data, config.xParameter);
       xRawValues.add(xVal);
       if (xVal < minX) minX = xVal;
       if (xVal > maxX) maxX = xVal;
-      y1RawValues.add(getValue(data, config.y1Parameter));
+      y1RawValues.add(ChartUtils.getValue(data, config.y1Parameter));
       if (config.y2Parameter != null && config.y2Parameter != 'Yok') {
-        y2RawValues.add(getValue(data, config.y2Parameter!));
+        y2RawValues.add(ChartUtils.getValue(data, config.y2Parameter!));
       }
     }
 
@@ -2787,8 +2716,8 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
     double y2Min = y2RawValues.isNotEmpty ? y2RawValues.reduce((a, b) => a < b ? a : b) : 0;
     double y2Max = y2RawValues.isNotEmpty ? y2RawValues.reduce((a, b) => a > b ? a : b) : 0;
 
-    List<double> y1DisplayValues = config.isNormalized ? getNormalizedValues(y1RawValues) : y1RawValues;
-    List<double> y2DisplayValues = config.isNormalized ? getNormalizedValues(y2RawValues) : y2RawValues;
+    List<double> y1DisplayValues = config.isNormalized ? ChartUtils.getNormalizedValues(y1RawValues) : y1RawValues;
+    List<double> y2DisplayValues = config.isNormalized ? ChartUtils.getNormalizedValues(y2RawValues) : y2RawValues;
 
     List<FlSpot> y1Spots = [];
     List<FlSpot> y2Spots = [];
@@ -2840,7 +2769,7 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
             return touchedSpots.map((spot) {
               bool isY1 = spot.barIndex == 0;
               String param = isY1 ? config.y1Parameter : (config.y2Parameter ?? '');
-              String unit = getUnit(param);
+              String unit = ChartUtils.getUnit(param);
               String xStr = '';
               if (config.xParameter == 'Zaman') {
                 int idx = spot.x.toInt();
@@ -2848,7 +2777,7 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
                   xStr = _formatTimeOnly(dataList[idx]!.time);
                 }
               } else {
-                xStr = '${spot.x.toStringAsFixed(1)} ${getUnit(config.xParameter)}';
+                xStr = '${spot.x.toStringAsFixed(1)} ${ChartUtils.getUnit(config.xParameter)}';
               }
               double rawVal = spot.y;
               if (config.isNormalized) {
