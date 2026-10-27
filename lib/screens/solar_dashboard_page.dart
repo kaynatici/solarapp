@@ -26,6 +26,7 @@ import '../models/solar_data.dart';
 import '../services/live_series_service.dart';
 import '../services/notification_service.dart';
 import '../services/solar_repository.dart';
+import '../services/report_service.dart';
 import '../utils/chart_utils.dart';
 import '../widgets/animated_counter.dart';
 import '../widgets/chart_card.dart';
@@ -3397,13 +3398,6 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
     }
   }
 
-  /// Çoklu ölçümler için blok tabanlı güç ve enerji hesaplayıcı.
-  static Map<String, double> calculateSummaryEnergy(
-    Iterable<Map<String, dynamic>> rawDocs, {
-    double birimFiyat = kBirimFiyat,
-  }) {
-    return SolarRepository.calculateSummaryEnergy(rawDocs, birimFiyat: birimFiyat);
-  }
 
   Future<void> _exportToExcel() async {
     setState(() {
@@ -3570,24 +3564,13 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
 
     try {
       final now = DateTime.now();
-      bool isFuture = false;
-      if (selectedReportType == ReportType.aylik) {
-        if (reportYear > now.year || (reportYear == now.year && reportMonth > now.month)) {
-          isFuture = true;
-        }
-      } else if (selectedReportType == ReportType.yillik) {
-        if (reportYear > now.year) {
-          isFuture = true;
-        }
-      } else if (selectedReportType == ReportType.mevsimlik) {
-        if (reportYear > now.year) {
-          isFuture = true;
-        } else if (reportYear == now.year) {
-          if (seasons.indexOf(selectedSeason) > seasons.indexOf(_getCurrentSeason())) {
-            isFuture = true;
-          }
-        }
-      }
+      final bool isFuture = ReportService.isPeriodInFuture(
+        reportType: selectedReportType,
+        year: reportYear,
+        month: reportMonth,
+        season: selectedSeason,
+        now: now,
+      );
 
       if (isFuture) {
         setState(() => isCalculatingReport = false);
@@ -3611,95 +3594,21 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
         }
       }
 
-      DateTime start;
-      DateTime end;
+      final dateRange = ReportService.calculateDateRange(
+        reportType: selectedReportType,
+        year: reportYear,
+        month: reportMonth,
+        season: selectedSeason,
+      );
 
-      if (selectedReportType == ReportType.aylik) {
-        start = DateTime(reportYear, reportMonth, 1);
-        end = DateTime(reportYear, reportMonth + 1, 0, 23, 59, 59);
-      } else if (selectedReportType == ReportType.yillik) {
-        start = DateTime(reportYear, 1, 1);
-        end = DateTime(reportYear, 12, 31, 23, 59, 59);
-      } else {
-        // Mevsimlik
-        int startMonth = 1;
-        int endMonth = 1;
-        if (selectedSeason == SeasonType.ilkbahar) {
-          startMonth = 3;
-          endMonth = 5;
-        } else if (selectedSeason == SeasonType.yaz) {
-          startMonth = 6;
-          endMonth = 8;
-        } else if (selectedSeason == SeasonType.sonbahar) {
-          startMonth = 9;
-          endMonth = 11;
-        } else {
-          startMonth = 12;
-          endMonth = 2;
-        }
+      final fetchResult = await ReportService.fetchReportData(
+        repository: _repository,
+        start: dateRange.start,
+        end: dateRange.end,
+      );
 
-        if (selectedSeason == SeasonType.kis) {
-          start = DateTime(reportYear - 1, 12, 1);
-          // Artık yıla duyarlı: Mart 1'den 1 saniye öncesi (Şubat 28 veya 29 23:59:59)
-          end = DateTime(reportYear, 3, 1).subtract(const Duration(seconds: 1));
-        } else {
-          start = DateTime(reportYear, startMonth, 1);
-          end = DateTime(reportYear, endMonth + 1, 0, 23, 59, 59);
-        }
-      }
-
-      // Tip henüz tespit edilmemişse önce tespit et.
-      if (_repository.dbUsesIntTimestamp == null) await _repository.detectTimestampType();
-
-      // =========================================================================
-      // MİMARİ NOT / DAHA İYİ ÇÖZÜM ÖNERİSİ:
-      // Mevcut yapıda yıllık veya mevsimlik raporlar doğrudan 'dakikalik' koleksiyonundan
-      // çekilmektedir. Bu durum veritabanı büyüdüğünde yüzbinlerce belge okumasına,
-      // yüksek Firestore maliyetine ve istemci tarafında bellek baskısına yol açar.
-      // 
-      // DAHA İYİ ÇÖZÜM ("gunluk_ozet" koleksiyonu):
-      // Cloud Functions üzerinde her gece 00:05'te çalışan bir cron fonksiyonu (scheduled function)
-      // önceki günün dakikalık verilerini özetleyip tek bir 'gunluk_ozet/{YYYY-MM-DD}' belgesine
-      // { toplam_enerji_kwh, ortalama_guc_w, min_guc, max_guc } alanlarıyla yazmalıdır.
-      // Böylece yıllık raporlarda 525.600 dakika yerine yalnızca 365 gün özeti okunarak
-      // maliyet ve ağ gecikmesi %99.9 oranında azaltılır.
-      // =========================================================================
-
-      // Büyük sorguları Firestore'dan güvenle çekmek için sayfalanmış sorgu (limit + startAfterDocument)
-      const int pageSize = 500;
-      DocumentSnapshot<Map<String, dynamic>>? lastDocument;
-      final List<Map<String, dynamic>> allDocs = [];
-
-      while (true) {
-        Query<Map<String, dynamic>> query = FirebaseFirestore.instance
-            .collection('sensorVerisi')
-            .doc('olcumler')
-            .collection('dakikalik')
-            .where('zaman_damgasi', isGreaterThanOrEqualTo: _repository.getZdQueryValue(start))
-            .where('zaman_damgasi', isLessThanOrEqualTo: _repository.getZdQueryValue(end))
-            .orderBy('zaman_damgasi')
-            .limit(pageSize);
-
-        if (lastDocument != null) {
-          query = query.startAfterDocument(lastDocument);
-        }
-
-        final QuerySnapshot<Map<String, dynamic>> pageSnapshot = await query.get();
-        if (pageSnapshot.docs.isEmpty) break;
-
-        allDocs.addAll(pageSnapshot.docs.map((doc) => doc.data()));
-        lastDocument = pageSnapshot.docs.last;
-
-        // Son sayfaya ulaşıldıysa döngüyü sonlandır
-        if (pageSnapshot.docs.length < pageSize) break;
-
-        // Aşırı bellek kullanımını önlemek için güvenlik eşiği (kMaxReportRecords kayıt)
-        if (allDocs.length >= kMaxReportRecords) {
-          reportLimitReached = true;
-          debugPrint("Raporlama güvenli maksimum okuma sınırına ulaşıldı ($kMaxReportRecords kayıt).");
-          break;
-        }
-      }
+      final List<Map<String, dynamic>> allDocs = fetchResult.docs;
+      reportLimitReached = fetchResult.limitReached;
 
       if (reportLimitReached && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -3724,7 +3633,7 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
       }
 
       // Ortak enerji ve güç hesaplama fonksiyonu (10 dakikalık bloklama ile doğru kWh hesabı)
-      final reportSummary = calculateSummaryEnergy(
+      final reportSummary = ReportService.calculateSummary(
         allDocs,
         birimFiyat: kBirimFiyat,
       );
@@ -3888,13 +3797,7 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
         .replaceAll('Ç', 'C');
   }
 
-  String _getCurrentSeason() {
-    int month = DateTime.now().month;
-    if (month >= 3 && month <= 5) return SeasonType.ilkbahar;
-    if (month >= 6 && month <= 8) return SeasonType.yaz;
-    if (month >= 9 && month <= 11) return SeasonType.sonbahar;
-    return SeasonType.kis;
-  }
+  String _getCurrentSeason() => ReportService.getCurrentSeason(DateTime.now());
 
   pw.Widget _pdfRow(String label, String value, pw.Font font, pw.Font boldFont) {
     return pw.Row(
