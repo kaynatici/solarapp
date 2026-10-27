@@ -5,7 +5,6 @@ import 'dart:io';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
@@ -22,10 +21,10 @@ import '../models/chart_config.dart';
 import '../models/report_constants.dart';
 import '../models/solar_data.dart';
 import '../services/live_series_service.dart';
-import '../services/notification_service.dart';
 import '../services/solar_repository.dart';
 import '../services/report_service.dart';
 import '../services/export_service.dart';
+import '../services/fcm_service.dart';
 import '../utils/chart_utils.dart';
 import '../widgets/animated_counter.dart';
 import '../widgets/chart_card.dart';
@@ -117,23 +116,7 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
   String? excelErrorMessage;
   String cacheSizeStr = '0 KB';
 
-  // FCM Stream Abonelikleri ve Bildirim Tekilleştirme
-  StreamSubscription<String?>? _selectNotificationSubscription;
-  StreamSubscription<RemoteMessage>? _onMessageSubscription;
-  StreamSubscription<RemoteMessage>? _onMessageOpenedAppSubscription;
-  StreamSubscription<String>? _onTokenRefreshSubscription;
-  final Set<String> _processedMessageIds = <String>{};
-
-  void _cancelFcmSubscriptions() {
-    _selectNotificationSubscription?.cancel();
-    _selectNotificationSubscription = null;
-    _onMessageSubscription?.cancel();
-    _onMessageSubscription = null;
-    _onMessageOpenedAppSubscription?.cancel();
-    _onMessageOpenedAppSubscription = null;
-    _onTokenRefreshSubscription?.cancel();
-    _onTokenRefreshSubscription = null;
-  }
+  late final FcmService _fcmService;
 
   late final SolarRepository _repository;
   late final LiveSeriesService _liveSeriesService;
@@ -149,7 +132,16 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
     _loadAppVersion();
     _loadSettings();
     _initialLoad();
-    _setupFCM();
+    _fcmService = FcmService(
+      repository: _repository,
+      onNavigate: (page) {
+        if (!mounted) return;
+        setState(() {
+          selectedPage = page;
+        });
+      },
+    );
+    _fcmService.setupFCM();
     _connectivityTimer = Timer.periodic(const Duration(seconds: 10), (_) => _checkInternetConnection());
   }
 
@@ -193,141 +185,6 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
     }
   }
 
-  Future<void> _setupFCM() async {
-    if (kIsWeb) return;
-    _cancelFcmSubscriptions();
-
-    try {
-      // NotificationService Singleton başlatılması
-      await NotificationService().init();
-
-      // Yerel bildirim (Local Notification) tıklama dinleyicisi
-      _selectNotificationSubscription = NotificationService.selectNotificationStream.stream.listen((String? payload) {
-        if (payload != null && payload.isNotEmpty) {
-          try {
-            final Map<String, dynamic> data = jsonDecode(payload);
-            _handleNotificationTap(data);
-          } catch (e) {
-            debugPrint("Lokal bildirim payload ayrıştırma hatası: $e");
-          }
-        }
-      });
-
-      // Foreground mesaj dinleyicisi (Uygulama açıkken)
-      _onMessageSubscription = FirebaseMessaging.onMessage.listen((RemoteMessage message) {
-        // Aynı bildirimin mükerrer gösterilmesini önleme kontrolü
-        final String? messageId = message.messageId;
-        if (messageId != null && messageId.isNotEmpty) {
-          if (_processedMessageIds.contains(messageId)) {
-            debugPrint("Mükerrer foreground bildirim engellendi: $messageId");
-            return;
-          }
-          _processedMessageIds.add(messageId);
-          if (_processedMessageIds.length > 100) {
-            _processedMessageIds.remove(_processedMessageIds.first);
-          }
-        }
-
-        String title = 'Bildirim';
-        String body = '';
-
-        if (message.notification != null) {
-          title = message.notification!.title ?? 'Bildirim';
-          body = message.notification!.body ?? '';
-        } else if (message.data.isNotEmpty) {
-          // Data-only mesaj ise
-          title = message.data['title'] ?? 'Bildirim';
-          body = message.data['body'] ?? '';
-        }
-
-        // Yerel bildirimi göster
-        NotificationService().showNotification(
-          title: title,
-          body: body,
-          payload: jsonEncode(message.data),
-        );
-      });
-
-      // Terminated State (Uygulama kapalıyken bildirime tıklanarak açıldığında)
-      RemoteMessage? initialMessage = await FirebaseMessaging.instance.getInitialMessage();
-      if (initialMessage != null) {
-        debugPrint("Uygulama kapalıyken bildirime tıklanarak açıldı: ${initialMessage.data}");
-        _handleNotificationTap(initialMessage.data);
-      }
-
-      // Background State (Uygulama arka plandayken bildirime tıklanarak açıldığında)
-      _onMessageOpenedAppSubscription = FirebaseMessaging.onMessageOpenedApp.listen((RemoteMessage message) {
-        debugPrint("Uygulama arka plandayken bildirime tıklanarak açıldı: ${message.data}");
-        _handleNotificationTap(message.data);
-      });
-
-      // FCM Token al ve Firestore'a kaydet (giriş yapmış kullanıcı UID'si ile)
-      String? token = await FirebaseMessaging.instance.getToken();
-      if (token != null) {
-        await _saveTokenToFirestore(token);
-      }
-
-      // Token yenilendiğinde dinle
-      _onTokenRefreshSubscription = FirebaseMessaging.instance.onTokenRefresh.listen((newToken) async {
-        await _saveTokenToFirestore(newToken);
-      });
-
-      // Topic aboneliği ("solar_alerts")
-      await FirebaseMessaging.instance.subscribeToTopic("solar_alerts");
-      debugPrint("Solar alerts topic aboneliği başarıyla tamamlandı.");
-    } catch (e) {
-      debugPrint("FCM başlatma hatası: $e");
-    }
-  }
-
-  void _handleNotificationTap(Map<String, dynamic> data) {
-    final String kategori = (data['kategori'] ?? data['rule'] ?? '').toString().toLowerCase();
-    final String? docId = data['docId'] ?? data['id'];
-
-    int hedefSayfa = 0; // Varsayılan: Anlık (0)
-    if (kategori == 'guc_kaybi' || kategori == 'guc_dususu' || kategori == 'firebase_gecikmesi' || kategori == 'firebase' ||
-        kategori == 'panel_kritik' || kategori == 'panel_uyari' ||
-        kategori == 'gerilim_dusuk' || kategori == 'gerilim_yuksek' ||
-        kategori == 'uretim_durdu' || kategori == 'kus_pisleme' || kategori == 'toz_pisleme') {
-      hedefSayfa = 0; // Anlık Sayfa
-    } else if (kategori == 'baglanti' || kategori == 'baglanti_kesintisi') {
-      hedefSayfa = 4; // Ayarlar Sayfası
-    }
-
-    setState(() {
-      selectedPage = hedefSayfa;
-    });
-
-    // Bildirimi Firestore'da okundu: true olarak güncelle
-    if (docId != null && docId.isNotEmpty) {
-      FirebaseFirestore.instance
-          .collection('bildirimler')
-          .doc(docId)
-          .update({'okundu': true})
-          .catchError((e) {
-        debugPrint("Veritabanı bildirim durumu güncellenemedi: $e");
-      });
-    }
-  }
-
-  Future<void> _saveTokenToFirestore(String token) async {
-    final user = FirebaseAuth.instance.currentUser;
-    if (user == null) {
-      debugPrint("Kullanıcı oturumu olmadığı için FCM Token kaydedilemedi.");
-      return;
-    }
-    try {
-      await _repository.saveFcmToken(
-        user.uid,
-        user.email ?? '',
-        token,
-      );
-      debugPrint("FCM Token Firestore'a başarıyla kaydedildi (${user.uid}).");
-    } catch (e) {
-      debugPrint("FCM Token Firestore kaydetme hatası: $e");
-    }
-  }
-
   Future<void> _logout() async {
     try {
       // a) Tüm Firestore dinleyicilerini ve FCM aboneliklerini iptal et
@@ -338,7 +195,7 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
       _liveSeriesService.stopListening();
       _connectivityTimer?.cancel();
       _connectivityTimer = null;
-      _cancelFcmSubscriptions();
+      _fcmService.cancelSubscriptions();
 
       // b) Hâlâ oturum açıkken kullanicilar/{uid} belgesinden fcmToken alanını sil
       final user = FirebaseAuth.instance.currentUser;
@@ -354,14 +211,7 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
       }
 
       // c) Topic aboneliğinden çık ve token'ı sil (web hariç)
-      if (!kIsWeb) {
-        try {
-          await FirebaseMessaging.instance.unsubscribeFromTopic("solar_alerts");
-          await FirebaseMessaging.instance.deleteToken();
-        } catch (e) {
-          debugPrint("Topic/token çıkış hatası (yutuldu): $e");
-        }
-      }
+      await _fcmService.unsubscribeAndDeleteToken();
 
       // d) Oturumu kapat
       await FirebaseAuth.instance.signOut();
@@ -418,7 +268,7 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
     _connectivityTimer?.cancel();
     _saatlikSubscription?.cancel();
     _bildirimlerSubscription?.cancel();
-    _cancelFcmSubscriptions();
+    _fcmService.cancelSubscriptions();
     super.dispose();
   }
 

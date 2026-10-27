@@ -1,0 +1,158 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:solar_app/services/fcm_service.dart';
+import 'package:solar_app/services/solar_repository.dart';
+
+class MockSolarRepository implements SolarRepository {
+  final List<String> readDocIds = [];
+
+  @override
+  Future<void> markNotificationAsRead(String docId) async {
+    readDocIds.add(docId);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+void main() {
+  group('FcmService pageForNotificationCategory Tests', () {
+    test('Anlık sayfaya (0) giden kategorileri doğru eşler', () {
+      final anlikKategoriler = [
+        'guc_kaybi',
+        'guc_dususu',
+        'firebase_gecikmesi',
+        'firebase',
+        'panel_kritik',
+        'panel_uyari',
+        'gerilim_dusuk',
+        'gerilim_yuksek',
+        'uretim_durdu',
+        'kus_pisleme',
+        'toz_pisleme',
+      ];
+
+      for (final kategori in anlikKategoriler) {
+        expect(
+          FcmService.pageForNotificationCategory(kategori),
+          equals(0),
+          reason: '$kategori 0 dönmeli',
+        );
+      }
+    });
+
+    test('Ayarlar sayfasına (4) giden kategorileri doğru eşler', () {
+      expect(FcmService.pageForNotificationCategory('baglanti'), equals(4));
+      expect(FcmService.pageForNotificationCategory('baglanti_kesintisi'), equals(4));
+    });
+
+    test('Bilinmeyen, boş ve null kategorilerde varsayılan 0 döner', () {
+      expect(FcmService.pageForNotificationCategory(null), equals(0));
+      expect(FcmService.pageForNotificationCategory(''), equals(0));
+      expect(FcmService.pageForNotificationCategory('   '), equals(0));
+      expect(FcmService.pageForNotificationCategory('bilinmeyen_kategori'), equals(0));
+      expect(FcmService.pageForNotificationCategory('rapor_hazir'), equals(0));
+    });
+
+    test('Büyük/küçük harf duyarsızlığı çalışır', () {
+      expect(FcmService.pageForNotificationCategory('GUC_KAYBI'), equals(0));
+      expect(FcmService.pageForNotificationCategory('BAGLANTI'), equals(4));
+      expect(FcmService.pageForNotificationCategory('Baglanti_Kesintisi'), equals(4));
+      expect(FcmService.pageForNotificationCategory('Panel_Kritik'), equals(0));
+    });
+
+    test('pageForNotificationData kategori ve rule alanlarını doğru ayrıştırır', () {
+      expect(FcmService.pageForNotificationData({'kategori': 'baglanti'}), equals(4));
+      expect(FcmService.pageForNotificationData({'rule': 'baglanti_kesintisi'}), equals(4));
+      expect(FcmService.pageForNotificationData({'rule': 'uretim_durdu'}), equals(0));
+      expect(FcmService.pageForNotificationData({}), equals(0));
+    });
+  });
+
+  group('NotificationDeduplicator Tests', () {
+    test('Aynı ID ikinci kez çağrıldığında reddedilir', () {
+      final deduplicator = NotificationDeduplicator();
+
+      expect(deduplicator.shouldProcess('msg_1'), isTrue);
+      expect(deduplicator.shouldProcess('msg_1'), isFalse);
+      expect(deduplicator.shouldProcess('msg_2'), isTrue);
+      expect(deduplicator.shouldProcess('msg_2'), isFalse);
+    });
+
+    test('Null veya boş ID her zaman işlenir', () {
+      final deduplicator = NotificationDeduplicator();
+
+      expect(deduplicator.shouldProcess(null), isTrue);
+      expect(deduplicator.shouldProcess(null), isTrue);
+      expect(deduplicator.shouldProcess(''), isTrue);
+      expect(deduplicator.shouldProcess(''), isTrue);
+    });
+
+    test('Kapasiteyi (100) aşınca en eski ID havuzdan düşer ve tekrar işlenebilir', () {
+      final deduplicator = NotificationDeduplicator(maxCapacity: 3);
+
+      expect(deduplicator.shouldProcess('id_1'), isTrue);
+      expect(deduplicator.shouldProcess('id_2'), isTrue);
+      expect(deduplicator.shouldProcess('id_3'), isTrue);
+
+      // Kapasite doldu (3 eleman)
+      expect(deduplicator.count, equals(3));
+      expect(deduplicator.shouldProcess('id_1'), isFalse);
+
+      // 4. eleman eklendiğinde en eski 'id_1' düşmeli
+      expect(deduplicator.shouldProcess('id_4'), isTrue);
+      expect(deduplicator.count, equals(3));
+
+      // 'id_1' artık havuzda olmadığı için tekrar kabul edilir
+      expect(deduplicator.shouldProcess('id_1'), isTrue);
+    });
+
+    test('clear metodu havuzu sıfırlar', () {
+      final deduplicator = NotificationDeduplicator();
+
+      deduplicator.shouldProcess('test_id');
+      expect(deduplicator.count, equals(1));
+
+      deduplicator.clear();
+      expect(deduplicator.count, equals(0));
+      expect(deduplicator.shouldProcess('test_id'), isTrue);
+    });
+  });
+
+  group('FcmService handleNotificationTap Tests', () {
+    test('handleNotificationTap sayfayı onNavigate ile yönlendirir ve docId varsa okundu işaretler', () async {
+      final mockRepo = MockSolarRepository();
+      int? navigatedPage;
+
+      final fcmService = FcmService(
+        repository: mockRepo,
+        onNavigate: (page) => navigatedPage = page,
+      );
+
+      fcmService.handleNotificationTap({
+        'kategori': 'baglanti',
+        'docId': 'doc_123',
+      });
+
+      expect(navigatedPage, equals(4));
+      expect(mockRepo.readDocIds, contains('doc_123'));
+    });
+
+    test('docId yoksa ama id varsa id alanından okundu işaretler', () async {
+      final mockRepo = MockSolarRepository();
+      int? navigatedPage;
+
+      final fcmService = FcmService(
+        repository: mockRepo,
+        onNavigate: (page) => navigatedPage = page,
+      );
+
+      fcmService.handleNotificationTap({
+        'kategori': 'guc_kaybi',
+        'id': 'legacy_id_456',
+      });
+
+      expect(navigatedPage, equals(0));
+      expect(mockRepo.readDocIds, contains('legacy_id_456'));
+    });
+  });
+}

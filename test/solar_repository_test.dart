@@ -1,7 +1,52 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:solar_app/models/solar_data.dart';
 import 'package:solar_app/services/solar_repository.dart';
 
 void main() {
+  group('parseZdToDateTime Tests', () {
+    test('Timestamp türünü doğru DateTime nesnesine çevirir', () {
+      final expected = DateTime(2026, 10, 27, 14, 30, 0);
+      final timestamp = Timestamp.fromDate(expected);
+
+      final result = parseZdToDateTime(timestamp);
+      expect(result, equals(expected));
+    });
+
+    test('13 haneli epoch milisaniye (int) değerini doğru çevirir', () {
+      final expected = DateTime(2026, 10, 27, 14, 30, 0);
+      final ms = expected.millisecondsSinceEpoch; // 13 haneli
+
+      final result = parseZdToDateTime(ms);
+      expect(result, equals(expected));
+    });
+
+    test('10 haneli epoch saniye (int) değerini milisaniyeye genişleterek doğru çevirir', () {
+      final expected = DateTime(2026, 10, 27, 14, 30, 0);
+      final sec = expected.millisecondsSinceEpoch ~/ 1000; // 10 haneli
+
+      final result = parseZdToDateTime(sec);
+      expect(result, equals(expected));
+    });
+
+    test('ISO formatlı String değerini doğru çevirir', () {
+      final expected = DateTime(2026, 10, 27, 14, 30, 0);
+      final str = '2026-10-27 14:30:00';
+
+      final result = parseZdToDateTime(str);
+      expect(result, equals(expected));
+    });
+
+    test('Bilinmeyen veya null değerlerde DateTime.now() döner', () {
+      final before = DateTime.now();
+      final resultNull = parseZdToDateTime(null);
+      final after = DateTime.now();
+
+      expect(resultNull.isAfter(before.subtract(const Duration(seconds: 1))), isTrue);
+      expect(resultNull.isBefore(after.add(const Duration(seconds: 1))), isTrue);
+    });
+  });
+
   group('SolarRepository.calculateSummaryEnergy Tests', () {
     test('Boş girdi durumunda sıfır değerler döndürür', () {
       final result = SolarRepository.calculateSummaryEnergy([]);

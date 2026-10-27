@@ -184,5 +184,30 @@ void main() {
       expect(block.rawGuc, 500.0);
       expect(block.guc, 500.0);
     });
+
+    test('getNormalizedValues eski koddan türetilen beklenen değerleri üretir (boş, tek eleman, hepsi eşit, normal aralık, negatif)', () {
+      // 1. Boş liste
+      expect(ChartUtils.getNormalizedValues([]), isEmpty);
+
+      // 2. Tek eleman (max == min -> 0.5)
+      expect(ChartUtils.getNormalizedValues([42.0]), [0.5]);
+
+      // 3. Hepsi eşit (max == min -> 0.5)
+      expect(ChartUtils.getNormalizedValues([10.0, 10.0, 10.0]), [0.5, 0.5, 0.5]);
+
+      // 4. Normal aralık ([0.0, 50.0, 100.0] -> [0.1, 0.5, 0.9])
+      final normalResult = ChartUtils.getNormalizedValues([0.0, 50.0, 100.0]);
+      expect(normalResult.length, 3);
+      expect(normalResult[0], closeTo(0.1, 0.000001));
+      expect(normalResult[1], closeTo(0.5, 0.000001));
+      expect(normalResult[2], closeTo(0.9, 0.000001));
+
+      // 5. Negatif değerler ([-100.0, -50.0, 0.0] -> [0.1, 0.5, 0.9])
+      final negativeResult = ChartUtils.getNormalizedValues([-100.0, -50.0, 0.0]);
+      expect(negativeResult.length, 3);
+      expect(negativeResult[0], closeTo(0.1, 0.000001));
+      expect(negativeResult[1], closeTo(0.5, 0.000001));
+      expect(negativeResult[2], closeTo(0.9, 0.000001));
+    });
   });
 }
