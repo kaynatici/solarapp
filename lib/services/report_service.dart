@@ -27,8 +27,8 @@ class ReportService {
     return SeasonType.kis;
   }
 
-  /// Seçilen rapor döneminin referans tarihe ([now]) göre gelecekte olup olmadığını kontrol eder.
-  /// Not: Mevcut sistem davranışını aynen belgeler.
+  /// Seçilen rapor döneminin referans tarihe ([now]) göre gelecekte olup olmadığını kronolojik olarak kontrol eder.
+  /// Dönemin başlangıç tarihi şimdiki zamandan sonraysa (`range.start.isAfter(now)`), gelecek dönem kabul edilir.
   static bool isPeriodInFuture({
     required String reportType,
     required int year,
@@ -36,27 +36,13 @@ class ReportService {
     int? month,
     String? season,
   }) {
-    if (reportType == ReportType.aylik) {
-      final int m = month ?? now.month;
-      if (year > now.year || (year == now.year && m > now.month)) {
-        return true;
-      }
-    } else if (reportType == ReportType.yillik) {
-      if (year > now.year) {
-        return true;
-      }
-    } else if (reportType == ReportType.mevsimlik) {
-      if (year > now.year) {
-        return true;
-      } else if (year == now.year) {
-        final String s = season ?? SeasonType.ilkbahar;
-        final seasons = SeasonType.values;
-        if (seasons.indexOf(s) > seasons.indexOf(getCurrentSeason(now))) {
-          return true;
-        }
-      }
-    }
-    return false;
+    final range = calculateDateRange(
+      reportType: reportType,
+      year: year,
+      month: month,
+      season: season,
+    );
+    return range.start.isAfter(now);
   }
 
   /// Seçilen rapor türü ve dönemi için başlangıç ve bitiş tarih aralığını hesaplar.

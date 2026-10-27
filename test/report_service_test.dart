@@ -114,7 +114,7 @@ void main() {
     });
   });
 
-  group('ReportService isPeriodInFuture Mevcut Davranış Testleri', () {
+  group('ReportService isPeriodInFuture Kronolojik Gelecek Dönem Testleri', () {
     final DateTime october2026 = DateTime(2026, 10, 15);
 
     test('Aylık: Gelecek yıl veya aynı yıl gelecek ay future sayılır', () {
@@ -159,6 +159,51 @@ void main() {
       );
     });
 
+    test('Aylık Sınır: Ay sonu ve ay başı geçişleri', () {
+      final endOfOct = DateTime(2026, 10, 31, 23, 59, 59);
+      final startOfNov = DateTime(2026, 11, 1, 0, 0, 0);
+
+      // 31 Ekim 23:59:59'da Ekim mevcut, Kasım gelecektir
+      expect(
+        ReportService.isPeriodInFuture(
+          reportType: ReportType.aylik,
+          year: 2026,
+          month: 10,
+          now: endOfOct,
+        ),
+        isFalse,
+      );
+      expect(
+        ReportService.isPeriodInFuture(
+          reportType: ReportType.aylik,
+          year: 2026,
+          month: 11,
+          now: endOfOct,
+        ),
+        isTrue,
+      );
+
+      // 1 Kasım 00:00:00'da Kasım başlamıştır (gelecek değildir)
+      expect(
+        ReportService.isPeriodInFuture(
+          reportType: ReportType.aylik,
+          year: 2026,
+          month: 11,
+          now: startOfNov,
+        ),
+        isFalse,
+      );
+      expect(
+        ReportService.isPeriodInFuture(
+          reportType: ReportType.aylik,
+          year: 2026,
+          month: 12,
+          now: startOfNov,
+        ),
+        isTrue,
+      );
+    });
+
     test('Yıllık: Gelecek yıl future, mevcut ve geçmiş yıl future değil', () {
       expect(
         ReportService.isPeriodInFuture(
@@ -177,37 +222,62 @@ void main() {
         ),
         isFalse,
       );
-    });
-
-    test('Mevsimlik (Ekim ayında): Kış/İlkbahar/Yaz/Sonbahar geçmiş/mevcuttur', () {
-      // Ekim'de mevcut mevsim Sonbahar (index 3)
-      expect(
-        ReportService.isPeriodInFuture(
-          reportType: ReportType.mevsimlik,
-          year: 2026,
-          season: SeasonType.kis,
-          now: october2026,
-        ),
-        isFalse,
-      );
 
       expect(
         ReportService.isPeriodInFuture(
-          reportType: ReportType.mevsimlik,
-          year: 2026,
-          season: SeasonType.sonbahar,
+          reportType: ReportType.yillik,
+          year: 2025,
           now: october2026,
         ),
         isFalse,
       );
     });
 
-    test('Mevsimlik (Aralık ayında mevcut tuhaflık): Kış index 0 olduğu için geçmiş mevsimler gelecek sayılır', () {
+    test('Yıllık Sınır: 31 Aralık ve 1 Ocak geçişi', () {
+      final endOfYear = DateTime(2026, 12, 31, 23, 59, 59);
+      final startOfYear = DateTime(2027, 1, 1, 0, 0, 0);
+
+      // 31 Aralık 23:59:59'da 2026 geçerli, 2027 gelecektir
+      expect(
+        ReportService.isPeriodInFuture(
+          reportType: ReportType.yillik,
+          year: 2026,
+          now: endOfYear,
+        ),
+        isFalse,
+      );
+      expect(
+        ReportService.isPeriodInFuture(
+          reportType: ReportType.yillik,
+          year: 2027,
+          now: endOfYear,
+        ),
+        isTrue,
+      );
+
+      // 1 Ocak 00:00:00'da 2027 başlamıştır (gelecek değildir)
+      expect(
+        ReportService.isPeriodInFuture(
+          reportType: ReportType.yillik,
+          year: 2027,
+          now: startOfYear,
+        ),
+        isFalse,
+      );
+      expect(
+        ReportService.isPeriodInFuture(
+          reportType: ReportType.yillik,
+          year: 2028,
+          now: startOfYear,
+        ),
+        isTrue,
+      );
+    });
+
+    test('Aralık ayında aynı yılın İlkbahar/Yaz/Sonbahar raporları artık ENGELLENMEZ', () {
       final DateTime december2026 = DateTime(2026, 12, 10);
-      // Aralık ayında getCurrentSeason 'Kış' (index 0) döner.
-      expect(ReportService.getCurrentSeason(december2026), SeasonType.kis);
 
-      // Kış (index 0) > Kış (index 0) -> false
+      // Kış 2026 (2025-12-01 - 2026-02-28): Geçmiş, engellenmez
       expect(
         ReportService.isPeriodInFuture(
           reportType: ReportType.mevsimlik,
@@ -218,9 +288,7 @@ void main() {
         isFalse,
       );
 
-      // MEVCUT DAVRANIŞ / TUHAFLIK:
-      // Aralık 2026'da aynı yılın İlkbahar (index 1), Yaz (index 2) veya Sonbahar (index 3)
-      // mevsimleri geçmiş olmasına rağmen index > 0 şartı nedeniyle 'isFuture = true' kabul edilir!
+      // DÜZELTİLDİ: Aralık 2026'da aynı yılın İlkbahar'ı (Mart-Mayıs 2026) geçmiş dönemdir, engellenmez!
       expect(
         ReportService.isPeriodInFuture(
           reportType: ReportType.mevsimlik,
@@ -228,9 +296,10 @@ void main() {
           season: SeasonType.ilkbahar,
           now: december2026,
         ),
-        isTrue,
+        isFalse,
       );
 
+      // DÜZELTİLDİ: Aralık 2026'da aynı yılın Yaz'ı (Haziran-Ağustos 2026) geçmiş dönemdir, engellenmez!
       expect(
         ReportService.isPeriodInFuture(
           reportType: ReportType.mevsimlik,
@@ -238,15 +307,104 @@ void main() {
           season: SeasonType.yaz,
           now: december2026,
         ),
-        isTrue,
+        isFalse,
       );
 
+      // DÜZELTİLDİ: Aralık 2026'da aynı yılın Sonbahar'ı (Eylül-Kasım 2026) geçmiş dönemdir, engellenmez!
       expect(
         ReportService.isPeriodInFuture(
           reportType: ReportType.mevsimlik,
           year: 2026,
           season: SeasonType.sonbahar,
           now: december2026,
+        ),
+        isFalse,
+      );
+
+      // Kış 2027 (2026-12-01 - 2027-02-28): 10 Aralık'ta başlamıştır, engellenmez!
+      expect(
+        ReportService.isPeriodInFuture(
+          reportType: ReportType.mevsimlik,
+          year: 2027,
+          season: SeasonType.kis,
+          now: december2026,
+        ),
+        isFalse,
+      );
+
+      // İlkbahar 2027 (2027-03-01): Gelecektir, engellenir
+      expect(
+        ReportService.isPeriodInFuture(
+          reportType: ReportType.mevsimlik,
+          year: 2027,
+          season: SeasonType.ilkbahar,
+          now: december2026,
+        ),
+        isTrue,
+      );
+    });
+
+    test('Ocak / Şubat / Mart sınırları: Kış -> İlkbahar geçişi ve Mart 1 kontrolü', () {
+      final midJan = DateTime(2026, 1, 15);
+      final endOfFeb = DateTime(2026, 2, 28, 23, 59, 59);
+      final startOfMarch = DateTime(2026, 3, 1, 0, 0, 0);
+
+      // 15 Ocak'ta Kış 2026 aktiftir; İlkbahar 2026 gelecektir
+      expect(
+        ReportService.isPeriodInFuture(
+          reportType: ReportType.mevsimlik,
+          year: 2026,
+          season: SeasonType.kis,
+          now: midJan,
+        ),
+        isFalse,
+      );
+      expect(
+        ReportService.isPeriodInFuture(
+          reportType: ReportType.mevsimlik,
+          year: 2026,
+          season: SeasonType.ilkbahar,
+          now: midJan,
+        ),
+        isTrue,
+      );
+
+      // 28 Şubat 23:59:59'da Kış 2026 son anındadır; İlkbahar 2026 (1 Mart) henüz gelecektir
+      expect(
+        ReportService.isPeriodInFuture(
+          reportType: ReportType.mevsimlik,
+          year: 2026,
+          season: SeasonType.kis,
+          now: endOfFeb,
+        ),
+        isFalse,
+      );
+      expect(
+        ReportService.isPeriodInFuture(
+          reportType: ReportType.mevsimlik,
+          year: 2026,
+          season: SeasonType.ilkbahar,
+          now: endOfFeb,
+        ),
+        isTrue,
+      );
+
+      // 1 Mart 00:00:00'da İlkbahar 2026 başlamıştır (gelecek değildir); Yaz 2026 gelecektir
+      expect(
+        ReportService.isPeriodInFuture(
+          reportType: ReportType.mevsimlik,
+          year: 2026,
+          season: SeasonType.ilkbahar,
+          now: startOfMarch,
+        ),
+        isFalse,
+      );
+      expect(
+        ReportService.isPeriodInFuture(
+          reportType: ReportType.mevsimlik,
+          year: 2026,
+          season: SeasonType.yaz,
+          now: startOfMarch,
         ),
         isTrue,
       );
