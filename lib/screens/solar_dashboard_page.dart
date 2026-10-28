@@ -5,7 +5,6 @@ import 'dart:io';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
@@ -26,12 +25,10 @@ import '../services/report_service.dart';
 import '../services/export_service.dart';
 import '../services/fcm_service.dart';
 import 'dashboard/settings_tab.dart';
-import '../utils/dynamic_chart_helper.dart';
+import 'dashboard/history_tab.dart';
 import '../widgets/chart_dropdown.dart';
-import '../widgets/chart_legend_item.dart';
 import '../utils/chart_utils.dart';
 import '../widgets/animated_counter.dart';
-import '../widgets/chart_card.dart';
 import '../widgets/fade_slide.dart';
 import '../widgets/live_chart_card.dart';
 import '../widgets/metric_card.dart';
@@ -2077,203 +2074,35 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
   }
 
   Widget _historyDashboard() {
-    const Color kPrimary = Color(0xFF00897B);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Wrap(
-          spacing: 12,
-          runSpacing: 12,
-          alignment: WrapAlignment.spaceBetween,
-          children: [
-            ElevatedButton.icon(
-              onPressed: _selectDate,
-              icon: const Icon(Icons.calendar_month),
-              label: Text('Tarih Seç: ${_formatDateOnly(selectedDate)}'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: kPrimary,
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-              ),
-            ),
-            ElevatedButton.icon(
-              onPressed: () {
-                setState(() {
-                  historyChartConfigs.add(ChartConfig(xParameter: 'Zaman', y1Parameter: 'Güç', y1Color: const Color(0xFF00897B)));
-                });
-                _saveSettings();
-              },
-              icon: const Icon(Icons.add),
-              label: const Text('Yeni Grafik Ekle'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: kPrimary,
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 24),
-        if (isLoadingHistory)
-          const Padding(
-            padding: EdgeInsets.all(50.0),
-            child: Center(child: CircularProgressIndicator(color: Color(0xFF00897B))),
-          )
-        else if (historyErrorMessage != null)
-          Padding(
-            padding: const EdgeInsets.all(50.0),
-            child: Center(
-              child: Text(
-                historyErrorMessage!,
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: Colors.red, fontSize: 16),
-              ),
-            ),
-          )
-        else if (historyIntervalData.every((d) => d == null))
-          const Padding(
-            padding: EdgeInsets.all(50.0),
-            child: Center(
-              child: Text(
-                'Seçilen güne ait veri bulunamadı.',
-                style: TextStyle(fontSize: 18, color: Colors.grey),
-              ),
-            ),
-          )
-        else ...historyChartConfigs.asMap().entries.map((entry) {
-          final int index = entry.key;
-          final ChartConfig config = entry.value;
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 24),
-            child: _buildHistoryChartCard(config, index),
-          );
-        }),
-      ],
+    return HistoryTab(
+      selectedDate: selectedDate,
+      historyIntervalData: historyIntervalData,
+      isLoadingHistory: isLoadingHistory,
+      historyErrorMessage: historyErrorMessage,
+      historyChartConfigs: historyChartConfigs,
+      onDateTap: _selectDate,
+      onAddChart: () {
+        setState(() {
+          historyChartConfigs.add(ChartConfig(
+            xParameter: 'Zaman',
+            y1Parameter: 'Güç',
+            y1Color: const Color(0xFF00897B),
+          ));
+        });
+        _saveSettings();
+      },
+      onRemoveChart: (index) {
+        setState(() {
+          historyChartConfigs.removeAt(index);
+        });
+        _saveSettings();
+      },
+      onChartConfigChanged: (index, config) {
+        setState(() {});
+        _saveSettings();
+      },
+      onRetry: () => _loadHistoryData(selectedDate),
     );
-  }
-
-  Widget _buildHistoryChartCard(ChartConfig config, int index) {
-    String title = config.y1Parameter;
-    if (config.y2Parameter != null && config.y2Parameter != 'Yok') {
-      title += ' ve ${config.y2Parameter}';
-    }
-    title += ' / ${config.xParameter} Grafiği';
-    if (config.isNormalized) title = '[Normalize] $title';
-
-    return ChartCard(
-      title: title,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Wrap(
-            spacing: 16,
-            runSpacing: 16,
-            crossAxisAlignment: WrapCrossAlignment.end,
-            children: [
-              _buildDropdown('X Ekseni', config.xParameter, ChartUtils.xAxisOptions,
-                  (val) {
-                setState(() => config.xParameter = val!);
-                _saveSettings();
-              }),
-              _buildDropdown('Y1 Ekseni', config.y1Parameter, ChartUtils.yAxisOptions,
-                  (val) {
-                setState(() => config.y1Parameter = val!);
-                _saveSettings();
-              }),
-              _buildDropdown('Y2 Ekseni (Opsiyonel)', config.y2Parameter ?? 'Yok',
-                  ['Yok', ...ChartUtils.yAxisOptions], (val) {
-                setState(() {
-                  config.y2Parameter = (val == 'Yok') ? null : val;
-                });
-                _saveSettings();
-              }),
-              _buildDropdown('Y1 Rengi', ChartUtils.getColorName(config.y1Color), ChartUtils.colorOptions,
-                  (val) {
-                setState(() => config.y1Color = ChartUtils.getColorFromName(val!));
-                _saveSettings();
-              }),
-              if (config.y2Parameter != null && config.y2Parameter != 'Yok')
-                _buildDropdown('Y2 Rengi', ChartUtils.getColorName(config.y2Color ?? Colors.blue),
-                    ChartUtils.colorOptions, (val) {
-                  setState(() => config.y2Color = ChartUtils.getColorFromName(val!));
-                  _saveSettings();
-                }),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Text('Normalize Et',
-                      style: TextStyle(fontSize: 12, color: Colors.grey, fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 6),
-                  SizedBox(
-                    height: 32,
-                    child: Switch(
-                      value: config.isNormalized,
-                      activeThumbColor: const Color(0xFF2E7D32),
-                      onChanged: (val) {
-                        setState(() => config.isNormalized = val);
-                        _saveSettings();
-                      },
-                    ),
-                  ),
-                ],
-              ),
-              Padding(
-                padding: const EdgeInsets.only(bottom: 4.0),
-                child: IconButton(
-                  onPressed: historyChartConfigs.length > 1
-                      ? () {
-                    setState(() => historyChartConfigs.removeAt(index));
-                    _saveSettings();
-                  }
-                      : null,
-                  icon: Icon(Icons.delete,
-                      color: historyChartConfigs.length > 1 ? Colors.red : Colors.grey),
-                  tooltip: 'Grafiği Sil',
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 24),
-          AspectRatio(
-            aspectRatio: 1.2,
-            child: historyIntervalData.isEmpty
-                ? const Center(child: Text('Veri yok'))
-                : LineChart(
-                    _dynamicChartData(historyIntervalData, config),
-                    duration: const Duration(milliseconds: 600),
-                    curve: Curves.easeInOutCubic,
-                  ),
-          ),
-          const SizedBox(height: 16),
-          Wrap(
-            spacing: 16,
-            alignment: WrapAlignment.center,
-            children: [
-              _buildLegendItem(config.y1Parameter, config.y1Color),
-              if (config.y2Parameter != null && config.y2Parameter != 'Yok')
-                _buildLegendItem(config.y2Parameter!, config.y2Color ?? Colors.blue),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ---- ORTAK GRAFİK FONKSİYONU ----
-
-  /// [dataList]: history (anlık) veya historyIntervalData (geçmiş) listesi.
-  LineChartData _dynamicChartData(List<SolarData?> dataList, ChartConfig config) {
-    final bool isDark = Theme.of(context).brightness == Brightness.dark;
-    return buildDynamicChartData(dataList: dataList, config: config, isDark: isDark);
-  }
-
-  // ---- LEGEND HELPER ----
-
-  Widget _buildLegendItem(String title, Color color) {
-    return ChartLegendItem(title: title, color: color);
   }
 
 
