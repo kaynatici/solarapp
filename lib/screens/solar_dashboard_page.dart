@@ -7,7 +7,6 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show rootBundle;
 import 'package:open_filex/open_filex.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
@@ -29,6 +28,7 @@ import 'dashboard/history_tab.dart';
 import 'dashboard/reports_tab.dart';
 import 'dashboard/charts_tab.dart';
 import 'dashboard/live_tab.dart';
+import '../utils/cache_parser.dart';
 import '../utils/chart_utils.dart';
 import '../widgets/fade_slide.dart';
 import '../widgets/pulsing_ring_icon.dart';
@@ -348,11 +348,9 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
   Future<void> _saveDataToCache() async {
     final prefs = await SharedPreferences.getInstance();
     if (history.isNotEmpty) {
-      final List<SolarData> validHistoryToCache = history.where((d) => d != null).cast<SolarData>().toList();
-
-      if (validHistoryToCache.isNotEmpty) {
-        final jsonList = validHistoryToCache.map((e) => e.toJson()).toList();
-        await prefs.setString('cached_history', jsonEncode(jsonList));
+      final encoded = encodeCachedHistory(history);
+      if (encoded != '[]') {
+        await prefs.setString('cached_history', encoded);
       }
     }
     if (latestEnerjiKwh != null) {
@@ -371,77 +369,57 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
 
   Future<void> _loadDataFromCache() async {
     final prefs = await SharedPreferences.getInstance();
-    
-    // Load from assets instead of SharedPreferences for extracted data
-    try {
-      final String jsonString = await rootBundle.loadString('assets/extracted_database.json');
-      final Map<String, dynamic> jsonData = jsonDecode(jsonString);
-      
-      // Extract the history from the JSON structure
-      final List cacheEntries = jsonData['data']['flutter.cached_history'] ?? [];
-      List rawHistory = [];
-      if (cacheEntries.isNotEmpty) {
-        rawHistory = cacheEntries.first['value'] ?? [];
-      } else {
-        // Fallback if structure is different
-        final cachedHistoryStr = prefs.getString('cached_history');
-        if (cachedHistoryStr != null) {
-          rawHistory = jsonDecode(cachedHistoryStr);
-        }
-      }
 
-      if (rawHistory.isNotEmpty) {
-        setState(() {
-          history = rawHistory.map((e) => SolarData.fromJson(e)).toList();
-          isLoading = false;
+    final cachedHistoryStr = prefs.getString('cached_history');
+    final parsedHistory = parseCachedHistory(cachedHistoryStr);
+
+    if (mounted) {
+      setState(() {
+        if (parsedHistory.isNotEmpty) {
+          history = parsedHistory;
           errorMessage = null;
-        });
-      } else {
-        setState(() => isLoading = false);
-      }
-    } catch (e) {
-      debugPrint("Error loading JSON asset: $e");
-      final cachedHistory = prefs.getString('cached_history');
-      if (cachedHistory != null) {
-        final List decoded = jsonDecode(cachedHistory);
-        setState(() {
-          history = decoded.map((e) => SolarData.fromJson(e)).toList();
-          isLoading = false;
-          errorMessage = null;
-        });
-      } else {
-        setState(() => isLoading = false);
-      }
+        }
+        isLoading = false;
+      });
     }
 
     final cachedEnerji = prefs.getDouble('cached_enerji');
-    if (cachedEnerji != null) {
+    if (cachedEnerji != null && mounted) {
       setState(() => latestEnerjiKwh = cachedEnerji);
     }
 
     final cachedInterval = prefs.getString('cached_history_interval_${_formatDateOnly(selectedDate)}');
-    if (cachedInterval != null) {
-      final List decoded = jsonDecode(cachedInterval);
-      setState(() {
-        historyIntervalData = decoded.map((e) => e != null ? SolarData.fromJson(e) : null).toList();
-        isLoadingHistory = false;
-      });
-    } else {
+    if (cachedInterval != null && mounted) {
+      try {
+        final List decoded = jsonDecode(cachedInterval);
+        setState(() {
+          historyIntervalData = decoded.map((e) => e != null ? SolarData.fromJson(Map<String, dynamic>.from(e as Map)) : null).toList();
+          isLoadingHistory = false;
+        });
+      } catch (e) {
+        debugPrint("Error parsing cached interval history: $e");
+        setState(() => isLoadingHistory = false);
+      }
+    } else if (mounted) {
       setState(() => isLoadingHistory = false);
     }
 
     // Yeni anahtar önce denenir; bulunamazsa eski anahtar (geriye uyumluluk) denenir
     final cachedNotifRaw = prefs.getString('cached_notifications')
         ?? prefs.getString('cached_db_notifications');
-    if (cachedNotifRaw != null) {
-      final List decoded = jsonDecode(cachedNotifRaw);
-      setState(() {
-        _dbNotifications = decoded
-            .map((e) => Map<String, dynamic>.from(e as Map))
-            // Çevrimdışı cache'de okundu=true olanları gösterme
-            .where((n) => n['okundu'] != true)
-            .toList();
-      });
+    if (cachedNotifRaw != null && mounted) {
+      try {
+        final List decoded = jsonDecode(cachedNotifRaw);
+        setState(() {
+          _dbNotifications = decoded
+              .map((e) => Map<String, dynamic>.from(e as Map))
+              // Çevrimdışı cache'de okundu=true olanları gösterme
+              .where((n) => n['okundu'] != true)
+              .toList();
+        });
+      } catch (e) {
+        debugPrint("Error parsing cached notifications: $e");
+      }
     }
   }
 
