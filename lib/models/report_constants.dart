@@ -193,6 +193,9 @@ bool isNightTime(DateTime now, {double latitude = kPanelLatitude, double longitu
   return now.isBefore(morningNightEnd) || now.isAfter(eveningNightStart);
 }
 
+/// Bilinen kör nokta: Son 90 dk içinde düşük ışınımlı kayıttan sonra bağlantı kesilirse
+/// uyarı sabaha kadar bastırılır; inverter kapanışı ile bağlantı kaybı ayırt edilemez.
+///
 /// Verilen [lastData] ölçümünün normal bir gün sonu / gün batımı kapanışı olup olmadığını belirler.
 ///
 /// Şartlar:

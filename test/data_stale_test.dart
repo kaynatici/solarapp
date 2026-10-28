@@ -146,6 +146,31 @@ void main() {
       expect(isNightMode(lastNightData, afterGrace), isFalse);
       expect(isDataStale(lastNightData, afterGrace), isTrue);
     });
+
+    test('Dünkü kapanış bugün sunrise + 59 dk bayat değil, sunrise + 61 dk bayat (Senaryo b)', () {
+      final SolarData lastNightData = makeData(DateTime(2026, 12, 21, 17, 10), isinim: 10.0);
+      final DateTime dec22Sunrise = sunrise(DateTime(2026, 12, 22));
+
+      // sunrise + 59 dk: tolerans süresi içinde, bayat değil
+      final DateTime at59Min = dec22Sunrise.add(const Duration(minutes: 59));
+      expect(isDataStale(lastNightData, at59Min), isFalse);
+
+      // sunrise + 61 dk: tolerans süresi aşıldı, bayat
+      final DateTime at61Min = dec22Sunrise.add(const Duration(minutes: 61));
+      expect(isNightMode(lastNightData, at61Min), isFalse);
+      expect(isDataStale(lastNightData, at61Min), isTrue);
+    });
+
+    test('Bugünün kapanışı yarın sunrise + 61 dk\'de bayat (Senaryo c)', () {
+      // 21 Haziran gün batımı kapanışı (19:45)
+      final SolarData todayData = makeData(DateTime(2026, 6, 21, 19, 45), isinim: 15.0);
+      final DateTime jun22Sunrise = sunrise(DateTime(2026, 6, 22));
+
+      // Yarın sabah sunrise + 61 dk\'de tolerans bittiği için bayat sayılır
+      final DateTime jun22At61Min = jun22Sunrise.add(const Duration(minutes: 61));
+      expect(isNightMode(todayData, jun22At61Min), isFalse);
+      expect(isDataStale(todayData, jun22At61Min), isTrue);
+    });
   });
 
   group('Geçiş Anları ve Akşam Sınırı (Güncellenen Test 11)', () {
@@ -203,6 +228,15 @@ void main() {
 
       expect(isNightMode(null, nowNight), isFalse);
       expect(isDataStale(null, nowNight), isTrue);
+    });
+
+    test('İki gün önceki düşük ışınımlı kapanış bugün öğlen bayattır (Senaryo a)', () {
+      // 21 Aralık 17:10\'daki kapanış verisi, 23 Aralık 12:00\'de (aradan 2 gece ve 2 sabah geçmiş) bayattır
+      final SolarData twoDaysOldData = makeData(DateTime(2026, 12, 21, 17, 10), isinim: 10.0);
+      final DateTime nowNoon = DateTime(2026, 12, 23, 12, 0);
+
+      expect(isNightMode(twoDaysOldData, nowNoon), isFalse);
+      expect(isDataStale(twoDaysOldData, nowNoon), isTrue);
     });
 
     test('3 gün öncesinden kalan veri gece saatinde olsa bile bayat sayılır', () {
