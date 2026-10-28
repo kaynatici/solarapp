@@ -28,13 +28,11 @@ import 'dashboard/settings_tab.dart';
 import 'dashboard/history_tab.dart';
 import 'dashboard/reports_tab.dart';
 import 'dashboard/charts_tab.dart';
-import '../widgets/big_stat_card.dart';
+import 'dashboard/live_tab.dart';
 import '../utils/chart_utils.dart';
 import '../widgets/fade_slide.dart';
-import '../widgets/metric_card.dart';
 import '../widgets/pulsing_ring_icon.dart';
 import '../widgets/scale_button.dart';
-import '../widgets/system_status_card.dart';
 
 
 class SolarDashboardPage extends StatefulWidget {
@@ -1613,169 +1611,13 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
 
 
   Widget _textDashboard(SolarData data) {
-    const Color kPrimary = Color(0xFF00897B);
-
-    final double enerjiKwh = latestEnerjiKwh ?? (data.guc * 1 / 1000);
-    final double gucKw = data.guc / 1000;
-
-    final bool isWide = MediaQuery.of(context).size.width > 600;
-
-    return Column(
-      children: [
-        SystemStatusCard(
-          latestData: data,
-          isOffline: isOffline,
-          errorMessage: errorMessage,
-        ),
-        const SizedBox(height: 24),
-        GridView.count(
-          crossAxisCount: _gridCount(context),
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          crossAxisSpacing: 16,
-          mainAxisSpacing: 16,
-          childAspectRatio: _gridAspectRatio(context),
-          children: [
-            FadeSlide(
-              delay: const Duration(milliseconds: 100),
-              child: MetricCard(
-                title: 'ORTAM SICAKLIĞI',
-                numericValue: data.ortamSicaklik,
-                unit: ' °C',
-                color: kPrimary,
-              ),
-            ),
-            FadeSlide(
-              delay: const Duration(milliseconds: 200),
-              child: MetricCard(
-                title: 'ORTAM NEMİ',
-                numericValue: data.ortamNem,
-                unit: ' %',
-                decimalPlaces: 0,
-                color: kPrimary,
-              ),
-            ),
-            FadeSlide(
-              delay: const Duration(milliseconds: 300),
-              child: MetricCard(
-                title: 'PANEL SICAKLIĞI',
-                numericValue: data.panelSicaklik,
-                unit: ' °C',
-                color: kPrimary,
-              ),
-            ),
-            FadeSlide(
-              delay: const Duration(milliseconds: 400),
-              child: MetricCard(
-                title: 'PANEL AKIMI',
-                numericValue: data.akim,
-                unit: ' A',
-                decimalPlaces: 2,
-                color: kPrimary,
-              ),
-            ),
-            FadeSlide(
-              delay: const Duration(milliseconds: 500),
-              child: MetricCard(
-                title: 'PANEL GERİLİMİ',
-                numericValue: data.gerilim,
-                unit: ' V',
-                decimalPlaces: 2,
-                color: kPrimary,
-              ),
-            ),
-            FadeSlide(
-              delay: const Duration(milliseconds: 600),
-              child: MetricCard(
-                title: 'IŞINIM',
-                numericValue: data.isinim,
-                unit: ' W/m²',
-                decimalPlaces: 0,
-                color: kPrimary,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 24),
-        isWide
-            ? Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(child: FadeSlide(
-                    delay: const Duration(milliseconds: 700),
-                    child: _bigStatCard(
-                      label: 'ÜRETİLEN GÜÇ',
-                      numericValue: gucKw,
-                      unit: 'kW',
-                      icon: Icons.bolt_rounded,
-                      color: kPrimary,
-                      decimalPlaces: 3,
-                    ),
-                  )),
-                  const SizedBox(width: 16),
-                  Expanded(child: FadeSlide(
-                    delay: const Duration(milliseconds: 800),
-                    child: _bigStatCard(
-                      label: 'ÜRETİLEN ENERJİ',
-                      numericValue: enerjiKwh,
-                      unit: 'kWh',
-                      icon: Icons.energy_savings_leaf_rounded,
-                      color: kPrimary,
-                      decimalPlaces: 3,
-                    ),
-                  )),
-                ],
-              )
-            : Column(
-                children: [
-                  FadeSlide(
-                    delay: const Duration(milliseconds: 700),
-                    child: _bigStatCard(
-                      label: 'ÜRETİLEN GÜÇ',
-                      numericValue: gucKw,
-                      unit: 'kW',
-                      icon: Icons.bolt_rounded,
-                      color: kPrimary,
-                      decimalPlaces: 3,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  FadeSlide(
-                    delay: const Duration(milliseconds: 800),
-                    child: _bigStatCard(
-                      label: 'ÜRETİLEN ENERJİ',
-                      numericValue: enerjiKwh,
-                      unit: 'kWh',
-                      icon: Icons.energy_savings_leaf_rounded,
-                      color: kPrimary,
-                      decimalPlaces: 3,
-                    ),
-                  ),
-                ],
-              ),
-      ],
+    return LiveTab(
+      data: data,
+      isOffline: isOffline,
+      errorMessage: errorMessage,
+      latestEnerjiKwh: latestEnerjiKwh,
     );
   }
-
-  Widget _bigStatCard({
-    required String label,
-    required double numericValue,
-    required String unit,
-    required IconData icon,
-    required Color color,
-    int decimalPlaces = 1,
-  }) {
-    return BigStatCard(
-      label: label,
-      numericValue: numericValue,
-      unit: unit,
-      icon: icon,
-      color: color,
-      decimalPlaces: decimalPlaces,
-    );
-  }
-
-
 
   Widget _chartDashboard() {
     return ChartsTab(
@@ -1844,20 +1686,6 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
 
 
 
-  int _gridCount(BuildContext context) {
-    final width = MediaQuery.of(context).size.width;
-    if (width > 900) return 3;
-    if (width > 600) return 2;
-    return 1;
-  }
-
-  double _gridAspectRatio(BuildContext context) {
-    final width = MediaQuery.of(context).size.width;
-    if (width > 900) return 2.4;
-    if (width > 600) return 2.2;
-    if (width < 360) return 3.0; // Çok küçük ekranlarda daha basık kartlar
-    return 2.5; 
-  }
 
   String _formatDateOnly(DateTime date) {
     final day = date.day.toString().padLeft(2, '0');

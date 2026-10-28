@@ -1,0 +1,187 @@
+import 'package:flutter/material.dart';
+
+import '../../models/solar_data.dart';
+import '../../widgets/big_stat_card.dart';
+import '../../widgets/fade_slide.dart';
+import '../../widgets/metric_card.dart';
+import '../../widgets/system_status_card.dart';
+
+class LiveTab extends StatelessWidget {
+  final SolarData data;
+  final bool isOffline;
+  final String? errorMessage;
+  final double? latestEnerjiKwh;
+
+  const LiveTab({
+    super.key,
+    required this.data,
+    this.isOffline = false,
+    this.errorMessage,
+    this.latestEnerjiKwh,
+  });
+
+  static int gridCount(BuildContext context) {
+    final width = MediaQuery.of(context).size.width;
+    if (width > 900) return 3;
+    if (width > 600) return 2;
+    return 1;
+  }
+
+  static double gridAspectRatio(BuildContext context) {
+    final width = MediaQuery.of(context).size.width;
+    if (width > 900) return 2.4;
+    if (width > 600) return 2.2;
+    if (width < 360) return 3.0; // Çok küçük ekranlarda daha basık kartlar
+    return 2.5;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const Color kPrimary = Color(0xFF00897B);
+
+    final double enerjiKwh = latestEnerjiKwh ?? (data.guc * 1 / 1000);
+    final double gucKw = data.guc / 1000;
+
+    final bool isWide = MediaQuery.of(context).size.width > 600;
+
+    return Column(
+      children: [
+        SystemStatusCard(
+          latestData: data,
+          isOffline: isOffline,
+          errorMessage: errorMessage,
+        ),
+        const SizedBox(height: 24),
+        GridView.count(
+          crossAxisCount: gridCount(context),
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          crossAxisSpacing: 16,
+          mainAxisSpacing: 16,
+          childAspectRatio: gridAspectRatio(context),
+          children: [
+            FadeSlide(
+              delay: const Duration(milliseconds: 100),
+              child: MetricCard(
+                title: 'ORTAM SICAKLIĞI',
+                numericValue: data.ortamSicaklik,
+                unit: ' °C',
+                color: kPrimary,
+              ),
+            ),
+            FadeSlide(
+              delay: const Duration(milliseconds: 200),
+              child: MetricCard(
+                title: 'ORTAM NEMİ',
+                numericValue: data.ortamNem,
+                unit: ' %',
+                decimalPlaces: 0,
+                color: kPrimary,
+              ),
+            ),
+            FadeSlide(
+              delay: const Duration(milliseconds: 300),
+              child: MetricCard(
+                title: 'PANEL SICAKLIĞI',
+                numericValue: data.panelSicaklik,
+                unit: ' °C',
+                color: kPrimary,
+              ),
+            ),
+            FadeSlide(
+              delay: const Duration(milliseconds: 400),
+              child: MetricCard(
+                title: 'PANEL AKIMI',
+                numericValue: data.akim,
+                unit: ' A',
+                decimalPlaces: 2,
+                color: kPrimary,
+              ),
+            ),
+            FadeSlide(
+              delay: const Duration(milliseconds: 500),
+              child: MetricCard(
+                title: 'PANEL GERİLİMİ',
+                numericValue: data.gerilim,
+                unit: ' V',
+                decimalPlaces: 2,
+                color: kPrimary,
+              ),
+            ),
+            FadeSlide(
+              delay: const Duration(milliseconds: 600),
+              child: MetricCard(
+                title: 'IŞINIM',
+                numericValue: data.isinim,
+                unit: ' W/m²',
+                decimalPlaces: 0,
+                color: kPrimary,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 24),
+        isWide
+            ? Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: FadeSlide(
+                      delay: const Duration(milliseconds: 700),
+                      child: BigStatCard(
+                        label: 'ÜRETİLEN GÜÇ',
+                        numericValue: gucKw,
+                        unit: 'kW',
+                        icon: Icons.bolt_rounded,
+                        color: kPrimary,
+                        decimalPlaces: 3,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: FadeSlide(
+                      delay: const Duration(milliseconds: 800),
+                      child: BigStatCard(
+                        label: 'ÜRETİLEN ENERJİ',
+                        numericValue: enerjiKwh,
+                        unit: 'kWh',
+                        icon: Icons.energy_savings_leaf_rounded,
+                        color: kPrimary,
+                        decimalPlaces: 3,
+                      ),
+                    ),
+                  ),
+                ],
+              )
+            : Column(
+                children: [
+                  FadeSlide(
+                    delay: const Duration(milliseconds: 700),
+                    child: BigStatCard(
+                      label: 'ÜRETİLEN GÜÇ',
+                      numericValue: gucKw,
+                      unit: 'kW',
+                      icon: Icons.bolt_rounded,
+                      color: kPrimary,
+                      decimalPlaces: 3,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  FadeSlide(
+                    delay: const Duration(milliseconds: 800),
+                    child: BigStatCard(
+                      label: 'ÜRETİLEN ENERJİ',
+                      numericValue: enerjiKwh,
+                      unit: 'kWh',
+                      icon: Icons.energy_savings_leaf_rounded,
+                      color: kPrimary,
+                      decimalPlaces: 3,
+                    ),
+                  ),
+                ],
+              ),
+      ],
+    );
+  }
+}
