@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:solar_app/services/fcm_service.dart';
+import 'package:solar_app/services/notification_service.dart';
 import 'package:solar_app/services/solar_repository.dart';
 
 class MockSolarRepository implements SolarRepository {
@@ -153,6 +154,50 @@ void main() {
 
       expect(navigatedPage, equals(0));
       expect(mockRepo.readDocIds, contains('legacy_id_456'));
+    });
+  });
+
+  group('NotificationService ID Üretimi Tests', () {
+    test('Aynı başlık ve metinle messageId olmadan iki çağrı farklı id alır', () {
+      final service = NotificationService();
+      final id1 = service.nextNotificationId();
+      final id2 = service.nextNotificationId();
+      expect(id1, isNot(equals(id2)));
+    });
+
+    test('Aynı messageId verildiğinde her zaman aynı id döner', () {
+      final service = NotificationService();
+      final id1 = service.nextNotificationId(messageId: 'fcm_msg_1001');
+      final id2 = service.nextNotificationId(messageId: 'fcm_msg_1001');
+      expect(id1, equals(id2));
+    });
+
+    test('Farklı messageId verildiğinde farklı id üretir', () {
+      final service = NotificationService();
+      final id1 = service.nextNotificationId(messageId: 'fcm_msg_1');
+      final id2 = service.nextNotificationId(messageId: 'fcm_msg_2');
+      expect(id1, isNot(equals(id2)));
+    });
+
+    test('Tüm id değerleri >= 0 ve signed 32-bit pozitif int (<= 0x7FFFFFFF) sınırındadır', () {
+      final service = NotificationService();
+      for (int i = 0; i < 1000; i++) {
+        final id = service.nextNotificationId();
+        expect(id, greaterThanOrEqualTo(0));
+        expect(id, lessThanOrEqualTo(0x7FFFFFFF));
+      }
+
+      final testIds = [
+        'msg_negative_hash',
+        'random_string_123',
+        '!@#\$%^&*()',
+        'very_long_message_id_string_with_lots_of_characters_to_test_hash_boundary',
+      ];
+      for (final msgId in testIds) {
+        final id = service.nextNotificationId(messageId: msgId);
+        expect(id, greaterThanOrEqualTo(0));
+        expect(id, lessThanOrEqualTo(0x7FFFFFFF));
+      }
     });
   });
 }

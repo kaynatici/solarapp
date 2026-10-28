@@ -136,6 +136,7 @@ class FcmService {
 
         // Yerel bildirimi göster
         _notificationService.showNotification(
+          messageId: messageId,
           title: title,
           body: body,
           payload: jsonEncode(message.data),

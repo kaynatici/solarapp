@@ -16,6 +16,17 @@ class NotificationService {
   static const String _channelName = 'Solar Sistem Bildirimleri';
   static const String _channelDesc = 'Solar takip sistemi bildirimleri';
 
+  int _counter = 0;
+
+  /// Android int32 sınırlarında (& 0x7FFFFFFF) 31-bit pozitif bildirim kimliği üretir.
+  int nextNotificationId({String? messageId}) {
+    if (messageId != null && messageId.isNotEmpty) {
+      return messageId.hashCode & 0x7FFFFFFF;
+    }
+    _counter = (_counter + 1) & 0x7FFFFFFF;
+    return _counter;
+  }
+
   Future<void> init() async {
     if (kIsWeb) return;
 
@@ -61,11 +72,15 @@ class NotificationService {
   }
 
   Future<void> showNotification({
+    int? id,
+    String? messageId,
     required String title,
     required String body,
     String? payload,
   }) async {
     if (kIsWeb) return;
+
+    final int notificationId = id ?? nextNotificationId(messageId: messageId);
 
     const AndroidNotificationDetails androidDetails = AndroidNotificationDetails(
       _channelId,
@@ -89,7 +104,7 @@ class NotificationService {
     );
 
     await _localNotifications.show(
-      title.hashCode ^ body.hashCode,
+      notificationId,
       title,
       body,
       platformDetails,
