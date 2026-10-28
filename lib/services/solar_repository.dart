@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 import '../models/report_constants.dart';
 import '../models/solar_data.dart';
 
@@ -142,10 +143,33 @@ class SolarRepository {
       return {'avgPower': 0.0, 'totalEnergy': 0.0, 'totalIncome': 0.0};
     }
 
-    final Map<String, List<double>> groupedBlocks = {};
+    int skippedCount = 0;
+    final List<Map<String, dynamic>> validDocs = [];
+    final List<DateTime> validDts = [];
 
     for (final data in rawDocs) {
-      final DateTime dt = parseZdToDateTime(data['zaman_damgasi']) ?? kMinValidTimestamp;
+      final DateTime? dt = parseZdToDateTime(data['zaman_damgasi']);
+      if (dt != null) {
+        validDocs.add(data);
+        validDts.add(dt);
+      } else {
+        skippedCount++;
+      }
+    }
+
+    if (skippedCount > 0) {
+      debugPrint('SolarRepository.calculateSummaryEnergy: $skippedCount geçersiz zaman damgalı kayıt atlandı.');
+    }
+
+    if (validDocs.isEmpty) {
+      return {'avgPower': 0.0, 'totalEnergy': 0.0, 'totalIncome': 0.0};
+    }
+
+    final Map<String, List<double>> groupedBlocks = {};
+
+    for (int i = 0; i < validDocs.length; i++) {
+      final data = validDocs[i];
+      final dt = validDts[i];
       final double akim = (data['akim'] ?? 0).toDouble();
       final double gerilim = (data['gerilim'] ?? 0).toDouble();
       final double powerW = (data['uretim'] ?? data['guc'] ?? (akim * gerilim)).toDouble();

@@ -34,18 +34,12 @@ List<SolarData> parseCachedHistory(String? jsonStr) {
       }
       final map = Map<String, dynamic>.from(item);
 
-      // Zaman damgası olmayan kayıtlar parseZdToDateTime ile DateTime.now() alıp
-      // isDataStale'i yanıltmasın diye atlanır.
-      if (map['zaman_damgasi'] == null) {
-        debugPrint('parseCachedHistory: Zaman damgası bulunmayan kayıt atlandı: $map');
+      final data = SolarData.fromJsonOrNull(map);
+      if (data == null) {
+        debugPrint('parseCachedHistory: Geçersiz veya zaman damgası bozuk kayıt atlandı: $map');
         continue;
       }
-
-      try {
-        result.add(SolarData.fromJson(map));
-      } catch (e) {
-        debugPrint('parseCachedHistory: Kayıt ayrıştırma hatası ($e), atlandı: $map');
-      }
+      result.add(data);
     }
     return result;
   } catch (e) {

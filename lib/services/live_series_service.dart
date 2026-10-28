@@ -113,6 +113,7 @@ class LiveSeriesService extends ChangeNotifier {
   final FirebaseFirestore? _customFirestore;
   final SolarRepository? _customRepository;
   final SolarSeriesBuffer _buffer;
+  final DateTime Function() _now;
 
   late final FirebaseFirestore _firestore = _customFirestore ?? FirebaseFirestore.instance;
   late final SolarRepository _repository = _customRepository ?? SolarRepository();
@@ -137,9 +138,11 @@ class LiveSeriesService extends ChangeNotifier {
     FirebaseFirestore? firestore,
     SolarRepository? repository,
     SolarSeriesBuffer? buffer,
+    DateTime Function()? now,
   })  : _customFirestore = firestore,
         _customRepository = repository,
-        _buffer = buffer ?? SolarSeriesBuffer();
+        _buffer = buffer ?? SolarSeriesBuffer(),
+        _now = now ?? DateTime.now;
 
   List<SolarData> get series => _buffer.items;
   Duration get window => _window;
@@ -154,7 +157,7 @@ class LiveSeriesService extends ChangeNotifier {
 
   /// Son verinin üzerinden geçen gecikme süresi
   Duration? get delayFromNow =>
-      _lastDataTime != null ? DateTime.now().difference(_lastDataTime!) : null;
+      _lastDataTime != null ? _now().difference(_lastDataTime!) : null;
 
   /// Servisi başlatır:
   /// 1. Seçilen [initialWindow] kadar geçmiş veriyi çeker (varsayılan: son 24 saat).
@@ -173,7 +176,7 @@ class LiveSeriesService extends ChangeNotifier {
         await _repository.detectTimestampType();
       }
 
-      final DateTime now = DateTime.now();
+      final DateTime now = _now();
       final DateTime cutoff = now.subtract(_bufferRetention);
       _oldestLoadedTime = cutoff;
 
@@ -186,7 +189,26 @@ class LiveSeriesService extends ChangeNotifier {
           .orderBy('zaman_damgasi', descending: false)
           .get();
 
-      final items = snapshot.docs.map((doc) => SolarData.fromJson(doc.data())).toList();
+      int skippedCount = 0;
+      final items = <SolarData>[];
+      final maxFutureTime = now.add(kFutureSkewTolerance);
+
+      for (final doc in snapshot.docs) {
+        final solarData = SolarData.fromJsonOrNull(doc.data());
+        if (solarData == null) {
+          skippedCount++;
+        } else if (solarData.time.isAfter(maxFutureTime)) {
+          skippedCount++;
+          debugPrint('LiveSeriesService._loadInitialData: Gelecek tarihli kayıt (skew > ${kFutureSkewTolerance.inHours}sa) atlandı: ${solarData.time}');
+        } else {
+          items.add(solarData);
+        }
+      }
+
+      if (skippedCount > 0) {
+        debugPrint('LiveSeriesService._loadInitialData: $skippedCount geçersiz/gelecek tarihli kayıt atlandı.');
+      }
+
       _buffer.addAll(items);
       _buffer.pruneOlderThan(cutoff);
 
@@ -219,22 +241,29 @@ class LiveSeriesService extends ChangeNotifier {
         (snapshot) {
           _isConnected = !snapshot.metadata.isFromCache;
           bool hasNew = false;
+          final maxFutureTime = _now().add(kFutureSkewTolerance);
 
           for (final change in snapshot.docChanges) {
             if (change.type == DocumentChangeType.added ||
                 change.type == DocumentChangeType.modified) {
               final docData = change.doc.data();
               if (docData != null) {
-                final solarData = SolarData.fromJson(docData);
-                _buffer.add(solarData);
-                _lastDataTime = solarData.time;
-                hasNew = true;
+                final solarData = SolarData.fromJsonOrNull(docData);
+                if (solarData == null) {
+                  debugPrint('LiveSeriesService: Geçersiz/çözülemeyen zaman damgalı canlı kayıt atlandı.');
+                } else if (solarData.time.isAfter(maxFutureTime)) {
+                  debugPrint('LiveSeriesService: Gelecek tarihli canlı kayıt (skew > ${kFutureSkewTolerance.inHours}sa) atlandı: ${solarData.time}');
+                } else {
+                  _buffer.add(solarData);
+                  _lastDataTime = solarData.time;
+                  hasNew = true;
+                }
               }
             }
           }
 
           if (hasNew) {
-            _buffer.pruneOlderThan(DateTime.now().subtract(_bufferRetention));
+            _buffer.pruneOlderThan(_now().subtract(_bufferRetention));
             _errorMessage = null;
             notifyListeners();
           }
@@ -258,7 +287,7 @@ class LiveSeriesService extends ChangeNotifier {
   Future<void> setWindow(Duration newWindow) async {
     if (newWindow == _window) return;
 
-    final DateTime now = DateTime.now();
+    final DateTime now = _now();
     final DateTime newCutoff = now.subtract(newWindow);
 
     if (newWindow <= _window) {
@@ -287,7 +316,26 @@ class LiveSeriesService extends ChangeNotifier {
             .orderBy('zaman_damgasi', descending: false)
             .get();
 
-        final additionalDocs = snapshot.docs.map((doc) => SolarData.fromJson(doc.data())).toList();
+        int skippedCount = 0;
+        final additionalDocs = <SolarData>[];
+        final maxFutureTime = now.add(kFutureSkewTolerance);
+
+        for (final doc in snapshot.docs) {
+          final data = SolarData.fromJsonOrNull(doc.data());
+          if (data == null) {
+            skippedCount++;
+          } else if (data.time.isAfter(maxFutureTime)) {
+            skippedCount++;
+            debugPrint('LiveSeriesService.setWindow: Gelecek tarihli kayıt (skew > ${kFutureSkewTolerance.inHours}sa) atlandı: ${data.time}');
+          } else {
+            additionalDocs.add(data);
+          }
+        }
+
+        if (skippedCount > 0) {
+          debugPrint('LiveSeriesService.setWindow: $skippedCount geçersiz/gelecek tarihli kayıt atlandı.');
+        }
+
         _buffer.addAll(additionalDocs);
         _oldestLoadedTime = newCutoff;
       } catch (e) {

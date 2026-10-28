@@ -393,7 +393,10 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
       try {
         final List decoded = jsonDecode(cachedInterval);
         setState(() {
-          historyIntervalData = decoded.map((e) => e != null ? SolarData.fromJson(Map<String, dynamic>.from(e as Map)) : null).toList();
+          historyIntervalData = decoded.map((e) {
+            if (e == null) return null;
+            return SolarData.fromJsonOrNull(Map<String, dynamic>.from(e as Map));
+          }).toList();
           isLoadingHistory = false;
         });
       } catch (e) {
@@ -690,9 +693,19 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
           .get();
       if (!mounted) return;
 
-      List<SolarData> rawData = snapshot.docs.map((doc) {
-        return SolarData.fromJson(doc.data());
-      }).toList();
+      int skippedCount = 0;
+      final List<SolarData> rawData = [];
+      for (final doc in snapshot.docs) {
+        final data = SolarData.fromJsonOrNull(doc.data());
+        if (data != null) {
+          rawData.add(data);
+        } else {
+          skippedCount++;
+        }
+      }
+      if (skippedCount > 0) {
+        debugPrint('_loadHistoryData: $skippedCount geçersiz zaman damgalı kayıt atlandı.');
+      }
 
       final List<SolarData?> intervalData = ChartUtils.buildDailyIntervals(date, rawData);
 

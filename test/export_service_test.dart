@@ -1,3 +1,4 @@
+import 'package:excel/excel.dart' hide Border;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:solar_app/models/report_constants.dart';
@@ -147,6 +148,38 @@ void main() {
       final bytes = ExportService.generateExcelBytes(records);
       expect(bytes, isNotNull);
       expect(bytes!.isNotEmpty, isTrue);
+    });
+
+    test('İki geçerli kaydın arasında bozuk kayıt olduğunda Excel bozuk kaydı eler ve diffMins doğru çiftten hesaplanır', () {
+      final records = [
+        {
+          'zaman_damgasi': '2026-10-27 12:00:00',
+          'akim': 5.0,
+          'gerilim': 200.0, // 1000 W
+        },
+        {
+          // Araya giren bozuk/null kayıt
+          'zaman_damgasi': null,
+          'akim': 2.0,
+          'gerilim': 200.0,
+        },
+        {
+          'zaman_damgasi': '2026-10-27 12:10:00',
+          'akim': 5.0,
+          'gerilim': 200.0, // 1000 W
+        },
+      ];
+
+      final excel = ExportService.buildExcelDocument(records);
+      final sheet = excel['Solar_Veriler'];
+
+      // Başlık + 2 geçerli kayıt = 3 satır
+      expect(sheet.maxRows, equals(3));
+
+      // 1. veri satırında enerji hesabı ardışık sonraki geçerli kayıt (12:10) ile 10 dk üzerinden yapılmalıdır
+      final expectedEnergy = SolarRepository.calculateSingleRecordEnergyKwh(1000.0, 10.0);
+      final energyCell = sheet.cell(CellIndex.indexByColumnRow(columnIndex: 9, rowIndex: 1));
+      expect((energyCell.value as DoubleCellValue).value, closeTo(expectedEnergy, 0.000001));
     });
   });
 

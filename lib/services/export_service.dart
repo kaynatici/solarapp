@@ -1,4 +1,5 @@
 import 'package:excel/excel.dart' hide Border;
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/services.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
@@ -22,17 +23,21 @@ class ExportService {
       return (currentData['enerji_kwh'] as num).toDouble();
     }
 
-    final dt = parseZdToDateTime(currentData['zaman_damgasi']) ?? kMinValidTimestamp;
+    final dt = parseZdToDateTime(currentData['zaman_damgasi']);
+    if (dt == null) return 0.0;
+
     final akim = (currentData['akim'] ?? 0).toDouble();
     final gerilim = (currentData['gerilim'] ?? 0).toDouble();
     final guc = (currentData['uretim'] ?? currentData['guc'] ?? (akim * gerilim)).toDouble();
 
     double durationMin = kMeasurementIntervalMinutes.toDouble();
     if (nextData != null) {
-      final nextDt = parseZdToDateTime(nextData['zaman_damgasi']) ?? kMinValidTimestamp;
-      final diffMins = nextDt.difference(dt).inSeconds / 60.0;
-      if (diffMins > 0 && diffMins <= kMeasurementIntervalMinutes * kGapThresholdMultiplier) {
-        durationMin = diffMins;
+      final nextDt = parseZdToDateTime(nextData['zaman_damgasi']);
+      if (nextDt != null) {
+        final diffMins = nextDt.difference(dt).inSeconds / 60.0;
+        if (diffMins > 0 && diffMins <= kMeasurementIntervalMinutes * kGapThresholdMultiplier) {
+          durationMin = diffMins;
+        }
       }
     }
     return SolarRepository.calculateSingleRecordEnergyKwh(guc, durationMin);
@@ -40,6 +45,24 @@ class ExportService {
 
   /// Verilen kayıt listesinden Excel çalışma kitabı üretir.
   static Excel buildExcelDocument(List<Map<String, dynamic>> records) {
+    int skippedCount = 0;
+    final List<Map<String, dynamic>> validRecords = [];
+    final List<DateTime> validDts = [];
+
+    for (final r in records) {
+      final dt = parseZdToDateTime(r['zaman_damgasi']);
+      if (dt != null) {
+        validRecords.add(r);
+        validDts.add(dt);
+      } else {
+        skippedCount++;
+      }
+    }
+
+    if (skippedCount > 0) {
+      debugPrint('ExportService.buildExcelDocument: $skippedCount geçersiz kayıt atlandı.');
+    }
+
     var excel = Excel.createExcel();
     Sheet sheetObject = excel['Solar_Veriler'];
     excel.delete('Sheet1');
@@ -51,14 +74,14 @@ class ExportService {
     ];
     sheetObject.appendRow(headers.map((e) => TextCellValue(e)).toList());
 
-    for (int i = 0; i < records.length; i++) {
-      final data = records[i];
-      DateTime dt = parseZdToDateTime(data['zaman_damgasi']) ?? kMinValidTimestamp;
+    for (int i = 0; i < validRecords.length; i++) {
+      final data = validRecords[i];
+      final dt = validDts[i];
       double akim = (data['akim'] ?? 0).toDouble();
       double gerilim = (data['gerilim'] ?? 0).toDouble();
       double guc = (data['uretim'] ?? data['guc'] ?? (akim * gerilim)).toDouble();
 
-      final nextData = (i + 1 < records.length) ? records[i + 1] : null;
+      final nextData = (i + 1 < validRecords.length) ? validRecords[i + 1] : null;
       double enerji = calculateRowEnergyKwh(currentData: data, nextData: nextData);
 
       sheetObject.appendRow([

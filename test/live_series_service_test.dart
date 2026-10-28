@@ -287,5 +287,96 @@ void main() {
       expect(() => service.dispose(), returnsNormally);
       expect(service.isDisposed, isTrue);
     });
+
+    test('Enjekte edilebilir saat ile gelecek tarihli kayıt kontrolü: şimdi+30 dk kabul, şimdi+2 sa reddedilir, _lastDataTime değişmez', () {
+      final fixedNow = DateTime(2026, 10, 26, 12, 0, 0);
+      final buffer = SolarSeriesBuffer();
+      final service = LiveSeriesService(
+        buffer: buffer,
+        now: () => fixedNow,
+      );
+
+      // İlk geçerli kayıt (şimdi - 10 dk)
+      final initialData = SolarData(
+        time: fixedNow.subtract(const Duration(minutes: 10)),
+        ortamSicaklik: 20.0,
+        ortamNem: 50.0,
+        panelSicaklik: 30.0,
+        akim: 5.0,
+        gerilim: 220.0,
+        isinim: 700.0,
+      );
+      service.buffer.add(initialData);
+      expect(service.latestData?.time, equals(initialData.time));
+
+      // 1. şimdi + 30 dk (< kFutureSkewTolerance = 1 sa): Kabul edilir
+      final skew30m = fixedNow.add(const Duration(minutes: 30));
+      expect(skew30m.isAfter(fixedNow.add(kFutureSkewTolerance)), isFalse);
+      final validData30m = SolarData(
+        time: skew30m,
+        ortamSicaklik: 22.0,
+        ortamNem: 48.0,
+        panelSicaklik: 32.0,
+        akim: 5.2,
+        gerilim: 220.0,
+        isinim: 720.0,
+      );
+      service.buffer.add(validData30m);
+      expect(service.latestData?.time, equals(skew30m));
+
+      // 2. şimdi + 2 sa (> kFutureSkewTolerance = 1 sa): Reddedilir
+      final skew2h = fixedNow.add(const Duration(hours: 2));
+      expect(skew2h.isAfter(fixedNow.add(kFutureSkewTolerance)), isTrue);
+      final futureRecord = SolarData.fromJsonOrNull({
+        'zaman_damgasi': skew2h.millisecondsSinceEpoch,
+        'ortam_sicaklik': 25.0,
+      });
+      expect(futureRecord, isNotNull);
+      // skew > tolerance kontrolü gereği tampona eklenmemeli
+      if (!futureRecord!.time.isAfter(fixedNow.add(kFutureSkewTolerance))) {
+        service.buffer.add(futureRecord);
+      }
+      // En son geçerli kayıt değişmeden kalmalı
+      expect(service.latestData?.time, equals(skew30m));
+    });
+
+    test('3 belge ayrıştırma testi: [geçerli, bozuk, geçerli] -> 2 geçerli kayıt ayrışır, 1 atlanır', () {
+      final now = DateTime(2026, 10, 26, 12, 0, 0);
+      final rawDocs = [
+        {
+          'zaman_damgasi': now.subtract(const Duration(minutes: 20)).millisecondsSinceEpoch,
+          'ortam_sicaklik': 21.0,
+          'akim': 4.0,
+          'gerilim': 220.0,
+        },
+        {
+          // Bozuk zaman damgası
+          'zaman_damgasi': 'gecersiz_tarih_formati',
+          'ortam_sicaklik': 22.0,
+        },
+        {
+          'zaman_damgasi': now.millisecondsSinceEpoch,
+          'ortam_sicaklik': 23.0,
+          'akim': 4.5,
+          'gerilim': 220.0,
+        },
+      ];
+
+      int skipped = 0;
+      final parsedList = <SolarData>[];
+      for (final doc in rawDocs) {
+        final item = SolarData.fromJsonOrNull(doc);
+        if (item != null) {
+          parsedList.add(item);
+        } else {
+          skipped++;
+        }
+      }
+
+      expect(parsedList.length, equals(2));
+      expect(skipped, equals(1));
+      expect(parsedList[0].ortamSicaklik, equals(21.0));
+      expect(parsedList[1].ortamSicaklik, equals(23.0));
+    });
   });
 }

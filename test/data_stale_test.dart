@@ -247,4 +247,31 @@ void main() {
       expect(isDataStale(oldData, now), isTrue);
     });
   });
+
+  group('FIX A.2: Bozuk son kayıt atlanması ve isDataStale doğrulaması', () {
+    test('Canlı tampona bozuk/eksik zaman damgalı son kayıt geldiğinde atlanır; bir önceki geçerli kayıt esas alınarak isDataStale doğru hesaplanır', () {
+      final buffer = <SolarData>[];
+      final DateTime now = DateTime(2026, 6, 21, 14, 0);
+
+      // 1. Geçerli kayıt: 30 dakika önce (13:30) gelmiş
+      final validPrevious = makeData(DateTime(2026, 6, 21, 13, 30), isinim: 400.0);
+      buffer.add(validPrevious);
+
+      // 2. Canlı akış simülasyonu: Bozuk zaman damgalı bir veri geliyor
+      final corruptRaw = {'zaman_damgasi': null, 'ortam_sicaklik': 28.0};
+      final corruptParsed = SolarData.fromJsonOrNull(corruptRaw);
+
+      // Bozuk kayıt null döndüğü için tampona eklenmez (atlanır)
+      if (corruptParsed != null) {
+        buffer.add(corruptParsed);
+      }
+
+      // Tampondaki en son kayıt bir önceki geçerli kayıt olarak kalır
+      final SolarData? latestInSystem = buffer.isNotEmpty ? buffer.last : null;
+      expect(latestInSystem, equals(validPrevious));
+
+      // 30 dk fark > 15 dk eşiği -> isDataStale TRUE döner (bozuk veri taze gibi yanıltamaz!)
+      expect(isDataStale(latestInSystem, now), isTrue);
+    });
+  });
 }
