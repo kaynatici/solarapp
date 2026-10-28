@@ -2,7 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'report_constants.dart';
 
-/// Firestore'dan gelen `zaman_damgasi` değerini (Timestamp, int veya String)
+/// Firestore'dan gelen `zaman_damgasi` değerini (Timestamp, num (int/double) veya String)
 /// güvenli ve saf biçimde [DateTime]'a çevirir.
 ///
 /// Yalnızca [kMinValidTimestamp] <= t < [kMaxValidTimestamp] (UTC) aralığındaki
@@ -13,14 +13,15 @@ DateTime? parseZdToDateTime(dynamic raw) {
   DateTime? dt;
   if (raw is Timestamp) {
     dt = raw.toDate();
-  } else if (raw is int) {
-    if (raw <= 0) return null;
+  } else if (raw is num) {
+    if (raw.isNaN || raw.isInfinite || raw <= 0) return null;
     try {
       // 13 hane = milisaniye (epoch ms), 10 hane = saniye (epoch s)
-      // 10^12 eşiği (raw > 1000000000000):
+      // 10^12 eşiği (intVal > 1000000000000):
       // 2020-2100 saniye aralığı: ~1.57e9 - 4.10e9 (< 10^12)
       // 2020-2100 milisaniye aralığı: ~1.57e12 - 4.10e12 (> 10^12)
-      final ms = raw > 1000000000000 ? raw : raw * 1000;
+      final int intVal = raw.toInt();
+      final ms = intVal > 1000000000000 ? intVal : intVal * 1000;
       dt = DateTime.fromMillisecondsSinceEpoch(ms);
     } catch (_) {
       return null;
@@ -134,6 +135,8 @@ class SolarData {
     }
   }
 
+  /// Yalnızca testler/legacy için; lib kodunda [fromJsonOrNull] kullanın.
+  @Deprecated('Lib kodunda fromJson yerine SolarData.fromJsonOrNull kullanın.')
   factory SolarData.fromJson(Map<String, dynamic> json) {
     final DateTime? parsedTime = parseZdToDateTime(json['zaman_damgasi']);
 

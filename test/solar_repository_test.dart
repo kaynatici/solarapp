@@ -85,6 +85,29 @@ void main() {
       expect(dtFromSec!.millisecondsSinceEpoch, equals(dtFromMs!.millisecondsSinceEpoch));
       expect(dtFromSec.toUtc(), equals(DateTime.utc(2025, 1, 1, 0, 0, 0)));
     });
+
+    test('num (double) desteği: 1.7e12, 1.7e9, NaN, Infinity ve -Infinity kontrolleri', () {
+      // 1.7e12 double -> ms epoch (1700000000000 ms, 2023-11-14)
+      final dtFromDoubleMs = parseZdToDateTime(1.7e12);
+      expect(dtFromDoubleMs, isNotNull);
+      expect(dtFromDoubleMs!.millisecondsSinceEpoch, equals(1700000000000));
+      expect(dtFromDoubleMs.toUtc().year, equals(2023));
+
+      // 1.7e9 double -> saniye epoch (1700000000 s -> 1700000000000 ms, 2023-11-14)
+      final dtFromDoubleSec = parseZdToDateTime(1.7e9);
+      expect(dtFromDoubleSec, isNotNull);
+      expect(dtFromDoubleSec!.millisecondsSinceEpoch, equals(1700000000000));
+      expect(dtFromDoubleSec.toUtc().year, equals(2023));
+
+      // NaN -> null
+      expect(parseZdToDateTime(double.nan), isNull);
+
+      // Infinity -> null
+      expect(parseZdToDateTime(double.infinity), isNull);
+
+      // -Infinity -> null
+      expect(parseZdToDateTime(double.negativeInfinity), isNull);
+    });
   });
 
   group('SolarRepository.calculateSummaryEnergy Tests', () {
