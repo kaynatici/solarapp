@@ -39,7 +39,6 @@ class LiveTab extends StatelessWidget {
   Widget build(BuildContext context) {
     const Color kPrimary = Color(0xFF00897B);
 
-    final double enerjiKwh = latestEnerjiKwh ?? (data.guc * 1 / 1000);
     final double gucKw = data.guc / 1000;
 
     final bool isWide = MediaQuery.of(context).size.width > 600;
@@ -144,7 +143,7 @@ class LiveTab extends StatelessWidget {
                       delay: const Duration(milliseconds: 800),
                       child: BigStatCard(
                         label: 'ÜRETİLEN ENERJİ',
-                        numericValue: enerjiKwh,
+                        numericValue: latestEnerjiKwh,
                         unit: 'kWh',
                         icon: Icons.energy_savings_leaf_rounded,
                         color: kPrimary,
@@ -172,7 +171,7 @@ class LiveTab extends StatelessWidget {
                     delay: const Duration(milliseconds: 800),
                     child: BigStatCard(
                       label: 'ÜRETİLEN ENERJİ',
-                      numericValue: enerjiKwh,
+                      numericValue: latestEnerjiKwh,
                       unit: 'kWh',
                       icon: Icons.energy_savings_leaf_rounded,
                       color: kPrimary,

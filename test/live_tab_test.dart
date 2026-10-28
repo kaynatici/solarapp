@@ -81,8 +81,8 @@ void main() {
       expect(find.text('780 W/m²'), findsOneWidget);  // isinim
     });
 
-    // Senaryo 2: Büyük istatistik kartları (Üretilen Güç ve Fallback Enerji)
-    testWidgets('Senaryo 2: Üretilen Güç ve varsayılan Enerji doğru hesaplanır', (tester) async {
+    // Senaryo 2: Büyük istatistik kartları (Üretilen Güç ve Null Enerjide '-' gösterimi)
+    testWidgets('Senaryo 2: Üretilen Güç doğru hesaplanır, latestEnerjiKwh null ise "-" gösterilir', (tester) async {
       final data = sampleData(guc: 3500.0); // 3.5 kW
 
       await tester.pumpWidget(createWidgetUnderTest(data: data, latestEnerjiKwh: null));
@@ -93,12 +93,13 @@ void main() {
       expect(find.text('ÜRETİLEN ENERJİ'), findsOneWidget);
 
       // gucKw = 3500 / 1000 = 3.500 kW
-      expect(find.text('3.500'), findsNWidgets(2)); // Hem güç hem fallback enerji 3.500
+      expect(find.text('3.500'), findsOneWidget); // Sadece güç 3.500
+      expect(find.text('-'), findsOneWidget); // Enerji null iken sahte kW yerine '-'
       expect(find.text('kW'), findsOneWidget);
       expect(find.text('kWh'), findsOneWidget);
     });
 
-    // Senaryo 3: latestEnerjiKwh önceliği
+    // Senaryo 3: latestEnerjiKwh değeri olduğunda ekranda gösterilir
     testWidgets('Senaryo 3: latestEnerjiKwh verildiğinde doğrudan kullanılır', (tester) async {
       final data = sampleData(guc: 2000.0);
 

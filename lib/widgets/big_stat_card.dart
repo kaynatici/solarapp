@@ -3,7 +3,7 @@ import 'animated_counter.dart';
 
 class BigStatCard extends StatelessWidget {
   final String label;
-  final double numericValue;
+  final double? numericValue;
   final String unit;
   final IconData icon;
   final Color color;
@@ -68,16 +68,26 @@ class BigStatCard extends StatelessWidget {
               textBaseline: TextBaseline.alphabetic,
               children: [
                 Flexible(
-                  child: AnimatedCounter(
-                    value: numericValue,
-                    decimalPlaces: decimalPlaces,
-                    style: TextStyle(
-                      color: color,
-                      fontSize: 32,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: -1,
-                    ),
-                  ),
+                  child: numericValue != null
+                      ? AnimatedCounter(
+                          value: numericValue!,
+                          decimalPlaces: decimalPlaces,
+                          style: TextStyle(
+                            color: color,
+                            fontSize: 32,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: -1,
+                          ),
+                        )
+                      : Text(
+                          '-',
+                          style: TextStyle(
+                            color: color,
+                            fontSize: 32,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: -1,
+                          ),
+                        ),
                 ),
                 const SizedBox(width: 4),
                 Text(
