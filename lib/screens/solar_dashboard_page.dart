@@ -25,6 +25,7 @@ import '../services/solar_repository.dart';
 import '../services/report_service.dart';
 import '../services/export_service.dart';
 import '../services/fcm_service.dart';
+import 'dashboard/settings_tab.dart';
 import '../utils/chart_utils.dart';
 import '../widgets/animated_counter.dart';
 import '../widgets/chart_card.dart';
@@ -1287,304 +1288,58 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
     }
   }
 
-  String _getCacheSizeInfo() {
-    return cacheSizeStr;
+  void _onNotificationSettingChanged(String key, bool value) {
+    setState(() {
+      switch (key) {
+        case 'notifyPowerDrop':
+          notifyPowerDrop = value;
+          break;
+        case 'notifyConnectivity':
+          notifyConnectivity = value;
+          break;
+        case 'notifyFirebaseDelay':
+          notifyFirebaseDelay = value;
+          break;
+        case 'notifyUretimDurdu':
+          notifyUretimDurdu = value;
+          break;
+        case 'notifyKusPisleme':
+          notifyKusPisleme = value;
+          break;
+        case 'notifyTozPisleme':
+          notifyTozPisleme = value;
+          break;
+      }
+      _saveSettings();
+    });
+  }
+
+  void _onThemeChanged(bool value) async {
+    themeNotifier.value = value ? ThemeMode.dark : ThemeMode.light;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('isDarkMode', value);
   }
 
   Widget _settingsPage() {
-    final bool isDark = Theme.of(context).brightness == Brightness.dark;
-    final Color kPrimary = const Color(0xFF00897B);
-    final Color kTextDark = isDark ? const Color(0xFFE0E0E0) : const Color(0xFF263238);
-    final Color kSubText = isDark ? Colors.grey[400]! : Colors.grey[600]!;
-
-    return Column(
-      children: [
-        // 1. TEMA AYARLARI
-        _buildSettingsSection(
-          title: 'Tema Ayarları',
-          icon: Icons.palette_outlined,
-          isDark: isDark,
-          children: [
-            _buildSettingRow(
-              title: 'Koyu Tema',
-              subtitle: isDark ? 'Koyu mod aktif' : 'Açık mod aktif',
-              trailing: Switch(
-                value: isDark,
-                activeThumbColor: kPrimary,
-                onChanged: (bool value) async {
-                  themeNotifier.value = value ? ThemeMode.dark : ThemeMode.light;
-                  final prefs = await SharedPreferences.getInstance();
-                  await prefs.setBool('isDarkMode', value);
-                },
-              ),
-            ),
-          ],
-        ),
-
-        // 2. BİLDİRİM AYARLARI
-        _buildSettingsSection(
-          title: 'Bildirim Ayarları',
-          icon: Icons.notifications_none_rounded,
-          isDark: isDark,
-          children: [
-            _buildSettingRow(
-              title: 'Güç Düşüşü Uyarısı',
-              subtitle: 'Üretim %90 altına düştüğünde uyar',
-              trailing: Switch(
-                value: notifyPowerDrop,
-                activeThumbColor: kPrimary,
-                onChanged: (v) => setState(() { notifyPowerDrop = v; _saveSettings(); }),
-              ),
-            ),
-            const Divider(height: 1, indent: 16, endIndent: 16),
-            _buildSettingRow(
-              title: 'Bağlantı Uyarısı',
-              subtitle: 'İnternet kesildiğinde uyar',
-              trailing: Switch(
-                value: notifyConnectivity,
-                activeThumbColor: kPrimary,
-                onChanged: (v) => setState(() { notifyConnectivity = v; _saveSettings(); }),
-              ),
-            ),
-            const Divider(height: 1, indent: 16, endIndent: 16),
-            _buildSettingRow(
-              title: 'Firebase Gecikme Uyarısı',
-              subtitle: 'Veri akışı durduğunda uyar',
-              trailing: Switch(
-                value: notifyFirebaseDelay,
-                activeThumbColor: kPrimary,
-                onChanged: (v) => setState(() { notifyFirebaseDelay = v; _saveSettings(); }),
-              ),
-            ),
-
-            const Divider(height: 1, indent: 16, endIndent: 16),
-            _buildSettingRow(
-              title: 'Panel Üretim Durdu Uyarısı',
-              subtitle: 'Işıma varken güç 0 olduğunda uyar',
-              trailing: Switch(
-                value: notifyUretimDurdu,
-                activeThumbColor: kPrimary,
-                onChanged: (v) => setState(() { notifyUretimDurdu = v; _saveSettings(); }),
-              ),
-            ),
-            const Divider(height: 1, indent: 16, endIndent: 16),
-            _buildSettingRow(
-              title: 'Kuş Pisleme Uyarısı',
-              subtitle: 'Kuş pisleme kaynaklı gölgelenmede uyar',
-              trailing: Switch(
-                value: notifyKusPisleme,
-                activeThumbColor: kPrimary,
-                onChanged: (v) => setState(() { notifyKusPisleme = v; _saveSettings(); }),
-              ),
-            ),
-            const Divider(height: 1, indent: 16, endIndent: 16),
-            _buildSettingRow(
-              title: 'Panel Tozlanma Uyarısı',
-              subtitle: 'Tozlanma verim kaybı %6 aştığında uyar',
-              trailing: Switch(
-                value: notifyTozPisleme,
-                activeThumbColor: kPrimary,
-                onChanged: (v) => setState(() { notifyTozPisleme = v; _saveSettings(); }),
-              ),
-            ),
-          ],
-        ),
-
-        // 3. VERİ VE CACHE
-        _buildSettingsSection(
-          title: 'Veri ve Cache',
-          icon: Icons.storage_rounded,
-          isDark: isDark,
-          children: [
-            ListTile(
-              title: Text('Cache Temizle', style: TextStyle(color: kTextDark, fontWeight: FontWeight.bold)),
-              subtitle: Text('Tüm kaydedilmiş verileri siler', style: TextStyle(color: kSubText)),
-              trailing: TextButton(
-                onPressed: _clearCache,
-                child: const Text('TEMİZLE', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
-              ),
-            ),
-            const Divider(height: 1, indent: 16, endIndent: 16),
-            Padding(
-              padding: const EdgeInsets.all(16.0),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text('Kayıtlı Veri Boyutu:', style: TextStyle(color: kTextDark)),
-                  Text(_getCacheSizeInfo(), style: TextStyle(color: kPrimary, fontWeight: FontWeight.bold)),
-                ],
-              ),
-            ),
-          ],
-        ),
-
-        // 4. GRAFİK AYARLARI
-        _buildSettingsSection(
-          title: 'Grafik Ayarları',
-          icon: Icons.auto_graph_rounded,
-          isDark: isDark,
-          children: [
-            ListTile(
-              title: Text('Yapılandırmaları Sıfırla', style: TextStyle(color: kTextDark, fontWeight: FontWeight.bold)),
-              subtitle: Text('Grafikleri varsayılan haline döndürür', style: TextStyle(color: kSubText)),
-              trailing: TextButton(
-                onPressed: _resetCharts,
-                child: Text('SIFIRLA', style: TextStyle(color: kPrimary, fontWeight: FontWeight.bold)),
-              ),
-            ),
-          ],
-        ),
-
-        // 5. SİSTEM BİLGİLERİ
-        _buildSettingsSection(
-          title: 'Sistem Bilgileri',
-          icon: Icons.info_outline_rounded,
-          isDark: isDark,
-          children: [
-            _buildInfoRow('Uygulama Sürümü', _appVersion, kTextDark, kSubText),
-            _buildInfoRow('Firebase Durumu', isOffline ? 'Bağlantı Yok' : 'Aktif', kTextDark, isOffline ? Colors.red : Colors.green),
-            _buildInfoRow('İnternet Durumu', isOffline ? 'Bağlı Değil' : 'Bağlı', kTextDark, isOffline ? Colors.red : Colors.green),
-            _buildInfoRow('Son Veri Zamanı', history.isEmpty ? '-' : _formatDateTime(history.last!.time), kTextDark, kSubText),
-          ],
-        ),
-
-        // 6. HAKKINDA
-        _buildSettingsSection(
-          title: 'Hakkında',
-          icon: Icons.help_outline_rounded,
-          isDark: isDark,
-          children: [
-            Padding(
-              padding: const EdgeInsets.all(16.0),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Solar Takip Dashboard', style: TextStyle(color: kTextDark, fontWeight: FontWeight.bold, fontSize: 16)),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Bu uygulama güneş enerjisi sisteminizin verilerini gerçek zamanlı olarak izlemenizi ve raporlamanızı sağlar.',
-                    style: TextStyle(color: kSubText, fontSize: 13),
-                  ),
-                  const SizedBox(height: 16),
-                  Text('Geliştirici: Ibrahim Kaynatıcı', style: TextStyle(color: kTextDark, fontSize: 13, fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 4),
-                  Text('Teknolojiler: Flutter, Firebase, Firestore', style: TextStyle(color: kSubText, fontSize: 12)),
-                ],
-              ),
-            ),
-          ],
-        ),
-
-        // 7. HESAP VE OTURUM
-        _buildSettingsSection(
-          title: 'Hesap ve Oturum',
-          icon: Icons.account_circle_outlined,
-          isDark: isDark,
-          children: [
-            ListTile(
-              leading: Icon(Icons.person_outline, color: kPrimary),
-              title: Text(
-                FirebaseAuth.instance.currentUser?.email ?? 'Oturum Açık',
-                style: TextStyle(color: kTextDark, fontWeight: FontWeight.bold),
-              ),
-              subtitle: Text(
-                'UID: ${FirebaseAuth.instance.currentUser?.uid ?? "-"}',
-                style: TextStyle(color: kSubText, fontSize: 11),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-            const Divider(height: 1, indent: 16, endIndent: 16),
-            ListTile(
-              leading: const Icon(Icons.logout_rounded, color: Colors.red),
-              title: const Text(
-                'Çıkış Yap',
-                style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold),
-              ),
-              subtitle: Text(
-                'Mevcut cihazdaki kullanıcı oturumunu sonlandırır',
-                style: TextStyle(color: kSubText, fontSize: 12),
-              ),
-              trailing: const Icon(Icons.chevron_right, color: Colors.red),
-              onTap: _showLogoutDialog,
-            ),
-          ],
-        ),
-        const SizedBox(height: 40),
-      ],
-    );
-  }
-
-  Widget _buildSettingsSection({required String title, required IconData icon, required bool isDark, required List<Widget> children}) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 20),
-      decoration: BoxDecoration(
-        color: Theme.of(context).cardColor,
-        borderRadius: BorderRadius.circular(24),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.04),
-            blurRadius: 20,
-            offset: const Offset(0, 10),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
-            child: Row(
-              children: [
-                Icon(icon, color: const Color(0xFF00897B), size: 22),
-                const SizedBox(width: 12),
-                Text(
-                  title,
-                  style: TextStyle(
-                    color: isDark ? const Color(0xFFE0E0E0) : const Color(0xFF263238),
-                    fontSize: 17,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          ...children,
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSettingRow({required String title, required String subtitle, required Widget trailing}) {
-    final bool isDark = Theme.of(context).brightness == Brightness.dark;
-    return ListTile(
-      title: Text(
-        title, 
-        maxLines: 1, 
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(color: isDark ? const Color(0xFFE0E0E0) : const Color(0xFF263238), fontWeight: FontWeight.w600)
-      ),
-      subtitle: Text(
-        subtitle, 
-        maxLines: 2, 
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(color: isDark ? Colors.grey[400] : Colors.grey[600], fontSize: 12)
-      ),
-      trailing: trailing,
-    );
-  }
-
-  Widget _buildInfoRow(String label, String value, Color labelColor, Color valueColor) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Expanded(child: Text(label, style: TextStyle(color: labelColor, fontSize: 14), overflow: TextOverflow.ellipsis)),
-          const SizedBox(width: 8),
-          Text(value, style: TextStyle(color: valueColor, fontWeight: FontWeight.bold, fontSize: 14)),
-        ],
-      ),
+    return SettingsTab(
+      isDark: Theme.of(context).brightness == Brightness.dark,
+      onThemeChanged: _onThemeChanged,
+      notifyPowerDrop: notifyPowerDrop,
+      notifyConnectivity: notifyConnectivity,
+      notifyFirebaseDelay: notifyFirebaseDelay,
+      notifyUretimDurdu: notifyUretimDurdu,
+      notifyKusPisleme: notifyKusPisleme,
+      notifyTozPisleme: notifyTozPisleme,
+      onNotifyChanged: _onNotificationSettingChanged,
+      onClearCache: _clearCache,
+      cacheSizeStr: cacheSizeStr,
+      onResetCharts: _resetCharts,
+      appVersion: _appVersion,
+      isOffline: isOffline,
+      lastDataTimeStr: history.isEmpty ? '-' : _formatDateTime(history.last!.time),
+      userEmail: FirebaseAuth.instance.currentUser?.email,
+      userUid: FirebaseAuth.instance.currentUser?.uid,
+      onLogout: _showLogoutDialog,
     );
   }
 
