@@ -1923,7 +1923,7 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
       );
 
       final String safeDate = DateTime.now().millisecondsSinceEpoch.toString();
-      final String safeType = _toPdfSafeString(selectedReportType).toLowerCase();
+      final String safeType = ExportService.toPdfSafeString(selectedReportType).toLowerCase();
       final String fileName = 'solar_rapor_${safeType}_$safeDate.pdf';
 
       if (kIsWeb) {
@@ -1961,9 +1961,8 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
     }
   }
 
-  String _toPdfSafeString(String text) {
-    return ExportService.toPdfSafeString(text);
-  }
+
+
 
   String _getCurrentSeason() => ReportService.getCurrentSeason(DateTime.now());
 }
