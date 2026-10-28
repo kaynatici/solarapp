@@ -831,8 +831,8 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
       final SolarData? latestData = history.isNotEmpty ? history.last : null;
       final DateTime now = DateTime.now();
       final Duration? delay = latestData != null ? now.difference(latestData.time) : null;
-      final bool isNight = isNightMode(latestData?.time, now);
-      final bool isDataDelayed = isDataStale(latestData?.time, now);
+      final bool isNight = isNightMode(latestData, now);
+      final bool isDataDelayed = isDataStale(latestData, now);
 
       final bool showWaitingScreen = isOffline || 
                                     errorMessage != null || 
@@ -1296,7 +1296,7 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
 
     final SolarData? latestData = history.isNotEmpty ? history.last : null;
     final DateTime now = DateTime.now();
-    final bool stale = isDataStale(latestData?.time, now);
+    final bool stale = isDataStale(latestData, now);
 
     // 1. Internet Warning (Yerel bağlantı kontrolü)
     if (isOffline && notifyConnectivity) {

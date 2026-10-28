@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'package:solar_app/models/solar_data.dart';
 
 /// Sensör/ölçüm kayıt sıklığı (fiziksel donanım 10 dakikada bir veri üretir).
 const int kMeasurementIntervalMinutes = 10;
@@ -36,6 +37,13 @@ const int kNightTransitionMinutes = 30;
 
 /// Gece moduna geçiş için gereken minimum kesinti süresi (25 dk).
 const int kNightDelayThresholdMinutes = 25;
+
+/// Düşük ışınım eşiği (W/m²). Gün batımı öncesi normal invertör kapanışını tespit etmek için kullanılır.
+const double kLowIrradianceWm2 = 50.0;
+
+/// Sabah gün doğumu sonrası normal başlama tolerans süresi (dakika).
+/// Gün doğumu gerçekleştikten sonra inverterin ışınım eşiğine ulaşıp devreye girmesi için tanınan süre.
+const int kMorningGraceMinutes = 60;
 
 double _degToRad(double deg) => deg * math.pi / 180.0;
 double _radToDeg(double rad) => rad * 180.0 / math.pi;
@@ -185,10 +193,39 @@ bool isNightTime(DateTime now, {double latitude = kPanelLatitude, double longitu
   return now.isBefore(morningNightEnd) || now.isAfter(eveningNightStart);
 }
 
+/// Verilen [lastData] ölçümünün normal bir gün sonu / gün batımı kapanışı olup olmadığını belirler.
+///
+/// Şartlar:
+/// 1. [lastData] null olmamalı.
+/// 2. [lastData] ilgili günün gün batımından en çok [kNightTransitionMinutes] * 3 (90 dk) önce gerçekleşmiş olmalı
+///    ve gün batımı sonrası gece başlangıcına (gün batımı + 30 dk) kadar olan sürede alınmış olmalı.
+/// 3. Son kaydın ışınımı [kLowIrradianceWm2] (50 W/m²) veya altında olmalı.
+bool isNormalSunsetShutdown(
+  SolarData? lastData, {
+  double latitude = kPanelLatitude,
+  double longitude = kPanelLongitude,
+}) {
+  if (lastData == null) return false;
+
+  final DateTime sunsetTime = sunset(lastData.time, latitude: latitude, longitude: longitude);
+  final DateTime earliestShutdown = sunsetTime.subtract(
+    const Duration(minutes: kNightTransitionMinutes * 3),
+  );
+  final DateTime latestShutdown = sunsetTime.add(
+    const Duration(minutes: kNightTransitionMinutes),
+  );
+
+  final bool inShutdownWindow = !lastData.time.isBefore(earliestShutdown) &&
+      !lastData.time.isAfter(latestShutdown);
+  final bool isLowIrradiance = lastData.isinim <= kLowIrradianceWm2;
+
+  return inShutdownWindow && isLowIrradiance;
+}
+
 /// Verilen [now] zamanına göre en son tamamlanmış gün batımı referans zamanını döndürür.
 ///
-/// Gece yarısından önce veya akşam saatlerinde bugünün gün batımından 30 dk öncesi;
-/// Gece yarısından sonra sabah gün doğumundan önce ise dünün gün batımından 30 dk öncesidir.
+/// Gece yarısından önce veya akşam saatlerinde bugünün gün batımından 90 dk öncesi;
+/// Gece yarısından sonra sabah gün doğumundan önce ise dünün gün batımından 90 dk öncesidir.
 DateTime getRecentEveningCutoff(DateTime now, {double latitude = kPanelLatitude, double longitude = kPanelLongitude}) {
   final todaySunrise = sunrise(now, latitude: latitude, longitude: longitude);
   final morningNightEnd = todaySunrise.subtract(const Duration(minutes: kNightTransitionMinutes));
@@ -197,60 +234,106 @@ DateTime getRecentEveningCutoff(DateTime now, {double latitude = kPanelLatitude,
       ? sunset(now.subtract(const Duration(days: 1)), latitude: latitude, longitude: longitude)
       : sunset(now, latitude: latitude, longitude: longitude);
 
-  return recentSunset.subtract(const Duration(minutes: kNightTransitionMinutes));
+  return recentSunset.subtract(const Duration(minutes: kNightTransitionMinutes * 3));
 }
 
 /// Sistemin normal gece modunda (invertör kapalı / üretim yok) olup olmadığını belirler.
 ///
 /// Şartlar:
 /// 1. [lastData] null olmamalı.
-/// 2. [now] saati gece vaktinde olmalı (gün batımı + 30 dk sonrasından gün doğumu - 30 dk öncesine kadar).
-/// 3. Son ölçüm ([lastData]) gün batımı referansından (gün batımı - 30 dk) sonra alınmış olmalı.
+/// 2. [now] saati fiziksel gece vaktinde olmalı (gün batımı + 30 dk sonrasından gün doğumu - 30 dk öncesine kadar).
+/// 3. Son ölçüm ([lastData]) normal bir gün sonu kapanışı ([isNormalSunsetShutdown]) olmalı.
 /// 4. Son ölçüm üzerinden en az 25 dakika ([kNightDelayThresholdMinutes]) geçmiş olmalı.
-bool isNightMode(DateTime? lastData, DateTime now, {double latitude = kPanelLatitude, double longitude = kPanelLongitude}) {
+/// 5. Son ölçümün ertesi sabah tolerans süresi ([kMorningGraceMinutes]) henüz aşılmamış olmalı.
+bool isNightMode(
+  SolarData? lastData,
+  DateTime now, {
+  double latitude = kPanelLatitude,
+  double longitude = kPanelLongitude,
+}) {
   if (lastData == null) return false;
 
   final bool isNight = isNightTime(now, latitude: latitude, longitude: longitude);
   if (!isNight) return false;
 
-  final DateTime cutoff = getRecentEveningCutoff(now, latitude: latitude, longitude: longitude);
-  final bool lastDataAfterCutoff = !lastData.isBefore(cutoff);
-  final bool delayOverThreshold = now.difference(lastData).inMinutes >= kNightDelayThresholdMinutes;
+  if (isNormalSunsetShutdown(lastData, latitude: latitude, longitude: longitude)) {
+    final DateTime nextDay = DateTime(
+      lastData.time.year,
+      lastData.time.month,
+      lastData.time.day,
+    ).add(const Duration(days: 1));
+    final DateTime nextSunrise = sunrise(nextDay, latitude: latitude, longitude: longitude);
+    final DateTime morningGraceExpiry = nextSunrise.add(
+      const Duration(minutes: kMorningGraceMinutes),
+    );
 
-  return lastDataAfterCutoff && delayOverThreshold;
+    final bool notExpired = !now.isBefore(lastData.time) && now.isBefore(morningGraceExpiry);
+    final bool delayOverThreshold = now.difference(lastData.time).inMinutes >= kNightDelayThresholdMinutes;
+    return notExpired && delayOverThreshold;
+  }
+
+  // Normal kapanış değilse (öğlen veya yüksek ışınımlı gündüz arızası), gece olsa dahi gece modu sayılmaz
+  return false;
 }
 
 /// Veri akışının gecikip gecikmediğini / bayat olup olmadığını belirler.
 ///
 /// Kurallar:
 /// 1. [lastData] null ise veri yoktur -> 	rue (bayat).
-/// 2. Eğer sistem normal gece modundaysa ([isNightMode] == true) -> alse (bayat değil, normal gün batımı).
-/// 3. Gece vaktinde ancak son veri gün batımı referansından önce kesildiyse
-///    (invertör gündüz saatinde anormal durmuş) -> 	rue (bayat).
-/// 4. Gündüz saatlerinde:
-///    Son ölçüm üzerinden [kDataDelayThresholdMinutes] (15 dk) veya daha fazla geçtiyse -> 	rue (bayat).
-///    15 dakikadan az geçtiyse -> alse (taze).
-bool isDataStale(DateTime? lastData, DateTime now, {double latitude = kPanelLatitude, double longitude = kPanelLongitude}) {
+/// 2. Son ölçüm üzerinden [kDataDelayThresholdMinutes] (15 dk) geçmemişse -> alse (taze veri).
+/// 3. Normal gün sonu kapanışı istisnası:
+///    Eğer [lastData] normal bir gün sonu kapanışı ([isNormalSunsetShutdown] == true) ise,
+///    kapanış anından ertesi sabahın tolerans süresi ([kMorningGraceMinutes] = 60 dk) sonuna kadar
+///    akşam alacakaranlığı, gece ve sabah başlangıcında bayat uyarısı VERİLMEZ -> alse.
+/// 4. Eğer sistem normal gece modundaysa ([isNightMode] == true) -> alse (bayat değil).
+/// 5. Gece vaktinde ancak normal kapanış değilse (gündüz/yüksek ışınımlı arıza) -> 	rue (bayat).
+/// 6. Gündüz saatlerinde: 15 dakika veya daha fazla gecikme bayat kabul edilir -> 	rue.
+bool isDataStale(
+  SolarData? lastData,
+  DateTime now, {
+  double latitude = kPanelLatitude,
+  double longitude = kPanelLongitude,
+}) {
   if (lastData == null) return true;
 
+  final int delayMin = now.difference(lastData.time).inMinutes;
+
+  // 1. Taze veri kontrolü: Son 15 dk içinde yeni ölçüm geldiyse tazedir
+  if (delayMin < kDataDelayThresholdMinutes) {
+    return false;
+  }
+
+  // 2. Normal gün sonu kapanışı istisnası:
+  // Kapanış anından ertesi sabahın tolerans süresine (sunrise + 60 dk) kadar akşam aralığı,
+  // gece ve sabah başlangıcında bayat uyarısı bastırılır.
+  if (isNormalSunsetShutdown(lastData, latitude: latitude, longitude: longitude)) {
+    final DateTime nextDay = DateTime(
+      lastData.time.year,
+      lastData.time.month,
+      lastData.time.day,
+    ).add(const Duration(days: 1));
+    final DateTime nextSunrise = sunrise(nextDay, latitude: latitude, longitude: longitude);
+    final DateTime morningGraceExpiry = nextSunrise.add(
+      const Duration(minutes: kMorningGraceMinutes),
+    );
+
+    if (!now.isBefore(lastData.time) && now.isBefore(morningGraceExpiry)) {
+      return false;
+    }
+  }
+
+  // 3. Normal gece modundaysa bayat değildir
   if (isNightMode(lastData, now, latitude: latitude, longitude: longitude)) {
     return false;
   }
 
+  // 4. Gece saatlerinde ancak normal kapanış yapılmamışsa (gündüz arızası devam ediyor) -> bayat
   final bool isNight = isNightTime(now, latitude: latitude, longitude: longitude);
   if (isNight) {
-    final DateTime cutoff = getRecentEveningCutoff(now, latitude: latitude, longitude: longitude);
-    final bool lastDataAfterCutoff = !lastData.isBefore(cutoff);
-    // Gece saatlerinde son veri gün batımı referansından sonraysa kesinti normal gün batımıdır, bayat değildir.
-    if (lastDataAfterCutoff) {
-      return false;
-    }
-    // Gece saatlerinde ancak son veri gün batımından önce kesildiyse (gündüz arızası devam ediyor) -> bayat.
     return true;
   }
 
-  // Gündüz saatlerinde: 15 dakika veya daha fazla gecikme bayat kabul edilir
-  final int delayMin = now.difference(lastData).inMinutes;
+  // 5. Gündüz saatlerinde: 15 dakika veya daha fazla gecikme bayattır
   return delayMin >= kDataDelayThresholdMinutes;
 }
 

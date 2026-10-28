@@ -46,9 +46,8 @@ class _SystemStatusCardState extends State<SystemStatusCard> {
     if (widget.latestData == null) return const SizedBox.shrink();
     
     final DateTime now = DateTime.now();
-    final DateTime? lastTime = widget.latestData?.time;
-    final bool night = isNightMode(lastTime, now);
-    final bool stale = isDataStale(lastTime, now);
+    final bool night = isNightMode(widget.latestData, now);
+    final bool stale = isDataStale(widget.latestData, now);
 
     // Firebase durumu
     String firebaseValue = 'Aktif';

@@ -245,10 +245,10 @@ class _LiveChartCardState extends State<LiveChartCard> with SingleTickerProvider
   Widget _buildLiveBadge() {
     final service = widget.liveService;
     final DateTime now = DateTime.now();
-    final DateTime? lastTime = service.lastDataTime ?? service.latestData?.time;
+    final SolarData? lastData = service.latestData;
 
-    final bool night = isNightMode(lastTime, now);
-    final bool stale = isDataStale(lastTime, now);
+    final bool night = isNightMode(lastData, now);
+    final bool stale = isDataStale(lastData, now);
 
     String label = 'Canlı';
     Color badgeColor = const Color(0xFF00897B);
