@@ -199,5 +199,39 @@ void main() {
         expect(id, lessThanOrEqualTo(0x7FFFFFFF));
       }
     });
+
+    test('İki ayrı oturum (iki örnek) enjekte edilen saat/tohum ile farklı başlangıç id\'si üretir', () {
+      final session1 = NotificationService.custom(
+        clock: () => DateTime(2026, 1, 1, 10, 0, 0),
+      );
+      final session2 = NotificationService.custom(
+        clock: () => DateTime(2026, 1, 1, 10, 0, 5),
+      );
+
+      final id1 = session1.nextNotificationId();
+      final id2 = session2.nextNotificationId();
+
+      expect(id1, isNot(equals(id2)));
+      expect(id1, greaterThanOrEqualTo(0));
+      expect(id1, lessThanOrEqualTo(0x7FFFFFFF));
+      expect(id2, greaterThanOrEqualTo(0));
+      expect(id2, lessThanOrEqualTo(0x7FFFFFFF));
+    });
+
+    test('İki ayrı oturum doğrudan tohum (seed) ile farklı başlangıç id\'si üretir', () {
+      final session1 = NotificationService.custom(seed: 100);
+      final session2 = NotificationService.custom(seed: 500);
+
+      final id1 = session1.nextNotificationId();
+      final id2 = session2.nextNotificationId();
+
+      expect(id1, equals(101));
+      expect(id2, equals(501));
+      expect(id1, isNot(equals(id2)));
+      expect(id1, greaterThanOrEqualTo(0));
+      expect(id1, lessThanOrEqualTo(0x7FFFFFFF));
+      expect(id2, greaterThanOrEqualTo(0));
+      expect(id2, lessThanOrEqualTo(0x7FFFFFFF));
+    });
   });
 }

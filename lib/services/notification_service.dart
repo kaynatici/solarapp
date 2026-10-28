@@ -5,8 +5,21 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 class NotificationService {
   // Singleton pattern
   static final NotificationService _instance = NotificationService._internal();
-  factory NotificationService() => _instance;
-  NotificationService._internal();
+
+  /// Varsayılan singleton örneğe erişim. seed veya clock verilirse yeni oturum üretir.
+  factory NotificationService({int? seed, DateTime Function()? clock}) {
+    if (seed != null || clock != null) {
+      return NotificationService._internal(seed: seed, clock: clock);
+    }
+    return _instance;
+  }
+
+  /// Bağımsız oturum/test için enjekte edilebilir tohum veya saat alan yapıcı.
+  NotificationService.custom({int? seed, DateTime Function()? clock})
+      : _counter = (seed ?? (clock != null ? clock().millisecondsSinceEpoch : DateTime.now().millisecondsSinceEpoch)) & 0x7FFFFFFF;
+
+  NotificationService._internal({int? seed, DateTime Function()? clock})
+      : _counter = (seed ?? (clock != null ? clock().millisecondsSinceEpoch : DateTime.now().millisecondsSinceEpoch)) & 0x7FFFFFFF;
 
   final FlutterLocalNotificationsPlugin _localNotifications = FlutterLocalNotificationsPlugin();
 
@@ -16,7 +29,7 @@ class NotificationService {
   static const String _channelName = 'Solar Sistem Bildirimleri';
   static const String _channelDesc = 'Solar takip sistemi bildirimleri';
 
-  int _counter = 0;
+  int _counter;
 
   /// Android int32 sınırlarında (& 0x7FFFFFFF) 31-bit pozitif bildirim kimliği üretir.
   int nextNotificationId({String? messageId}) {
