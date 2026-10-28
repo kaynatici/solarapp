@@ -58,8 +58,9 @@ class _AuthGateState extends State<AuthGate> {
       if (!mounted) return;
 
       if (!doc.exists) {
-        // Belge yoksa yönetici Firebase Console'da bekleyen kullanıcıyı görüp
-        // yetkilendirebilsin diye belge oluşturulur. yetkili alanı ASLA gönderilmez.
+        // Belge yokken yönetici Firebase Console'da bekleyen kullanıcıyı görüp onaylayabilsin
+        // diye {email, olusturmaTarihi} ile ilk kayıt oluşturulur.
+        // 'yetkili' alanı ASLA gönderilmez; oluşturma hatası oluşsa bile yutulur, ekran akışı bozulmaz.
         try {
           await _firestore.collection('kullanicilar').doc(widget.user.uid).set({
             'email': widget.user.email ?? '',

@@ -136,7 +136,7 @@ describe('Firestore Güvenlik Kuralları Testleri', () => {
       );
     });
 
-    it('Belge yokken yetkisiz kullanıcı {email, olusturmaTarihi} ile create edebilir, {yetkili: true} ile edemez', async () => {
+    it('AuthGate senaryosu: Belge yokken yetkisiz kullanıcı {email, olusturmaTarihi} ile create edebilir, {yetkili: true} ile edemez', async () => {
       const userDb = testEnv.authenticatedContext('user_pending').firestore();
 
       // Başarılı: Belge yokken email ve olusturmaTarihi ile create edebilmeli

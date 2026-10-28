@@ -94,6 +94,7 @@ class SolarApp extends StatelessWidget {
               }
               if (snapshot.hasData && snapshot.data != null) {
                 final user = snapshot.data!;
+                // ValueKey(user.uid): Kullanıcı değiştiğinde AuthGate state'ini sıfırlar ve yetkiyi baştan kontrol eder
                 return AuthGate(
                   key: ValueKey(user.uid),
                   user: user,
