@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'dart:io';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:solar_app/models/solar_data.dart';
@@ -37,13 +39,51 @@ void main() {
       expect(result, equals(expected));
     });
 
-    test('Bilinmeyen veya null değerlerde DateTime.now() döner', () {
-      final before = DateTime.now();
-      final resultNull = parseZdToDateTime(null);
-      final after = DateTime.now();
+    // FIX A.1: parseZdToDateTime artık saf ve deterministiktir; DateTime.now() döndürmez.
+    // Geçersiz, bozuk veya sınır dışı kayıtlarda null döndürür.
+    test('Bilinmeyen, null, boş, bozuk veya negatif değerlerde null döner', () {
+      expect(parseZdToDateTime(null), isNull);
+      expect(parseZdToDateTime(''), isNull);
+      expect(parseZdToDateTime('   '), isNull);
+      expect(parseZdToDateTime('bozuk_tarih'), isNull);
+      expect(parseZdToDateTime(0), isNull);
+      expect(parseZdToDateTime(-1000), isNull);
+      expect(parseZdToDateTime(-1), isNull);
+      expect(parseZdToDateTime(999999999999999999), isNull);
+      expect(parseZdToDateTime(true), isNull);
+      expect(parseZdToDateTime([1, 2, 3]), isNull);
+    });
 
-      expect(resultNull.isAfter(before.subtract(const Duration(seconds: 1))), isTrue);
-      expect(resultNull.isBefore(after.add(const Duration(seconds: 1))), isTrue);
+    test('Mutlak aralık sınırları (2020-01-01 <= t < 2100-01-01 UTC) doğru uygulanır', () {
+      // Tam sınır başlangıcı (2020-01-01 00:00:00 UTC) -> GEÇERLİ
+      final minValidIso = '2020-01-01T00:00:00.000Z';
+      expect(parseZdToDateTime(minValidIso), isNotNull);
+
+      // Başlangıçtan 1 saniye öncesi (2019-12-31 23:59:59 UTC) -> GEÇERSİZ (null)
+      final beforeMinIso = '2019-12-31T23:59:59.000Z';
+      expect(parseZdToDateTime(beforeMinIso), isNull);
+
+      // Tam sınır bitişi (2100-01-01 00:00:00 UTC) -> GEÇERSİZ (< 2100 kuralı, null)
+      final maxValidIso = '2100-01-01T00:00:00.000Z';
+      expect(parseZdToDateTime(maxValidIso), isNull);
+
+      // Bitişten 1 saniye öncesi (2099-12-31 23:59:59 UTC) -> GEÇERLİ
+      final beforeMaxIso = '2099-12-31T23:59:59.000Z';
+      expect(parseZdToDateTime(beforeMaxIso), isNotNull);
+    });
+
+    test('10^12 sayısal eşik yöntemi ile 10 haneli sn ve 13 haneli ms ayrımı', () {
+      // 2025-01-01 00:00:00 UTC
+      const int epochSec = 1735689600; // 10 haneli (< 10^12)
+      const int epochMs = 1735689600000; // 13 haneli (> 10^12)
+
+      final dtFromSec = parseZdToDateTime(epochSec);
+      final dtFromMs = parseZdToDateTime(epochMs);
+
+      expect(dtFromSec, isNotNull);
+      expect(dtFromMs, isNotNull);
+      expect(dtFromSec!.millisecondsSinceEpoch, equals(dtFromMs!.millisecondsSinceEpoch));
+      expect(dtFromSec.toUtc(), equals(DateTime.utc(2025, 1, 1, 0, 0, 0)));
     });
   });
 
@@ -160,6 +200,68 @@ void main() {
 
       expect(result1m['totalEnergy'], closeTo(result10m['totalEnergy']!, 0.0001));
       expect(result1m['avgPower'], closeTo(result10m['avgPower']!, 0.0001));
+    });
+  });
+
+  group('SolarData.fromJsonOrNull Tests', () {
+    test('Null veya zaman damgası bozuk kayıtlarda null döner', () {
+      expect(SolarData.fromJsonOrNull(null), isNull);
+      expect(SolarData.fromJsonOrNull({}), isNull);
+      expect(SolarData.fromJsonOrNull({'zaman_damgasi': null, 'ortam_sicaklik': 25.0}), isNull);
+      expect(SolarData.fromJsonOrNull({'zaman_damgasi': 'gecersiz', 'ortam_sicaklik': 25.0}), isNull);
+      expect(SolarData.fromJsonOrNull({'zaman_damgasi': 0}), isNull);
+      expect(SolarData.fromJsonOrNull({'zaman_damgasi': -500}), isNull);
+    });
+
+    test('Geçerli kayıtta eksiksiz SolarData nesnesi üretir', () {
+      final validMap = {
+        'zaman_damgasi': 1735689600000, // 2025-01-01 00:00:00 UTC
+        'ortam_sicaklik': 22.5,
+        'ortam_nem': 45.0,
+        'panel_sicaklik': 35.0,
+        'akim': 4.5,
+        'gerilim': 220.0,
+        'isinim': 750.0,
+        'uretim': 990.0,
+      };
+      final data = SolarData.fromJsonOrNull(validMap);
+      expect(data, isNotNull);
+      expect(data!.ortamSicaklik, equals(22.5));
+      expect(data.rawGuc, equals(990.0));
+      expect(data.guc, equals(990.0));
+      expect(data.time.toUtc(), equals(DateTime.utc(2025, 1, 1, 0, 0, 0)));
+    });
+
+    test('Gerçek veri regresyon testi: solar_veritabani.txt dosyasındaki tüm kayıtlar null olmadan ayrışır', () {
+      final file = File('solar_veritabani.txt');
+      expect(file.existsSync(), isTrue, reason: 'solar_veritabani.txt dosyası kök dizinde bulunmalıdır.');
+
+      final text = file.readAsStringSync();
+      final jsonStart = text.indexOf('[');
+      final jsonEnd = text.lastIndexOf(']') + 1;
+      expect(jsonStart != -1 && jsonEnd > jsonStart, isTrue, reason: 'Dosyada JSON dizisi bulunmalıdır.');
+
+      final jsonStr = text.substring(jsonStart, jsonEnd);
+      final List rawList = jsonDecode(jsonStr);
+
+      // Beklenen sayı koddan elle sabit yazılmayıp doğrudan dosyadan türetilir
+      final int expectedCount = rawList.length;
+      expect(expectedCount, greaterThan(0));
+
+      int parsedCount = 0;
+      int skippedCount = 0;
+
+      for (final item in rawList) {
+        final data = SolarData.fromJsonOrNull(Map<String, dynamic>.from(item as Map));
+        if (data != null) {
+          parsedCount++;
+        } else {
+          skippedCount++;
+        }
+      }
+
+      expect(parsedCount, equals(expectedCount));
+      expect(skippedCount, equals(0));
     });
   });
 }

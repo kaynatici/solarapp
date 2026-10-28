@@ -145,7 +145,7 @@ class SolarRepository {
     final Map<String, List<double>> groupedBlocks = {};
 
     for (final data in rawDocs) {
-      final DateTime dt = parseZdToDateTime(data['zaman_damgasi']);
+      final DateTime dt = parseZdToDateTime(data['zaman_damgasi']) ?? kMinValidTimestamp;
       final double akim = (data['akim'] ?? 0).toDouble();
       final double gerilim = (data['gerilim'] ?? 0).toDouble();
       final double powerW = (data['uretim'] ?? data['guc'] ?? (akim * gerilim)).toDouble();

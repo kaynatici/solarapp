@@ -22,14 +22,14 @@ class ExportService {
       return (currentData['enerji_kwh'] as num).toDouble();
     }
 
-    final dt = parseZdToDateTime(currentData['zaman_damgasi']);
+    final dt = parseZdToDateTime(currentData['zaman_damgasi']) ?? kMinValidTimestamp;
     final akim = (currentData['akim'] ?? 0).toDouble();
     final gerilim = (currentData['gerilim'] ?? 0).toDouble();
     final guc = (currentData['uretim'] ?? currentData['guc'] ?? (akim * gerilim)).toDouble();
 
     double durationMin = kMeasurementIntervalMinutes.toDouble();
     if (nextData != null) {
-      final nextDt = parseZdToDateTime(nextData['zaman_damgasi']);
+      final nextDt = parseZdToDateTime(nextData['zaman_damgasi']) ?? kMinValidTimestamp;
       final diffMins = nextDt.difference(dt).inSeconds / 60.0;
       if (diffMins > 0 && diffMins <= kMeasurementIntervalMinutes * kGapThresholdMultiplier) {
         durationMin = diffMins;
@@ -53,7 +53,7 @@ class ExportService {
 
     for (int i = 0; i < records.length; i++) {
       final data = records[i];
-      DateTime dt = parseZdToDateTime(data['zaman_damgasi']);
+      DateTime dt = parseZdToDateTime(data['zaman_damgasi']) ?? kMinValidTimestamp;
       double akim = (data['akim'] ?? 0).toDouble();
       double gerilim = (data['gerilim'] ?? 0).toDouble();
       double guc = (data['uretim'] ?? data['guc'] ?? (akim * gerilim)).toDouble();

@@ -45,6 +45,13 @@ const double kLowIrradianceWm2 = 50.0;
 /// Gün doğumu gerçekleştikten sonra inverterin ışınım eşiğine ulaşıp devreye girmesi için tanınan süre.
 const int kMorningGraceMinutes = 60;
 
+/// Geçerli mutlak zaman damgası sınırları (2020-01-01T00:00:00Z <= t < 2100-01-01T00:00:00Z).
+final DateTime kMinValidTimestamp = DateTime.utc(2020, 1, 1);
+final DateTime kMaxValidTimestamp = DateTime.utc(2100, 1, 1);
+
+/// Canlı akışta cihaz saatinin ileri olmasından kaynaklanan sapma toleransı (1 saat).
+const Duration kFutureSkewTolerance = Duration(hours: 1);
+
 double _degToRad(double deg) => deg * math.pi / 180.0;
 double _radToDeg(double rad) => rad * 180.0 / math.pi;
 

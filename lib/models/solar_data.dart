@@ -1,17 +1,43 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
+import 'report_constants.dart';
 
 /// Firestore'dan gelen `zaman_damgasi` değerini (Timestamp, int veya String)
-/// güvenli biçimde [DateTime]'a çevirir.
-DateTime parseZdToDateTime(dynamic raw) {
-  if (raw is Timestamp) return raw.toDate();
-  if (raw is int) {
-    // 13 hane = milisaniye (epoch ms), 10 hane = saniye (epoch s)
-    return raw > 1000000000000
-        ? DateTime.fromMillisecondsSinceEpoch(raw)
-        : DateTime.fromMillisecondsSinceEpoch(raw * 1000);
+/// güvenli ve saf biçimde [DateTime]'a çevirir.
+///
+/// Yalnızca [kMinValidTimestamp] <= t < [kMaxValidTimestamp] (UTC) aralığındaki
+/// geçerli tarihler kabul edilir; aralık dışı, null, boş, bozuk veya negatif değerlerde `null` döner.
+DateTime? parseZdToDateTime(dynamic raw) {
+  if (raw == null) return null;
+
+  DateTime? dt;
+  if (raw is Timestamp) {
+    dt = raw.toDate();
+  } else if (raw is int) {
+    if (raw <= 0) return null;
+    try {
+      // 13 hane = milisaniye (epoch ms), 10 hane = saniye (epoch s)
+      // 10^12 eşiği (raw > 1000000000000):
+      // 2020-2100 saniye aralığı: ~1.57e9 - 4.10e9 (< 10^12)
+      // 2020-2100 milisaniye aralığı: ~1.57e12 - 4.10e12 (> 10^12)
+      final ms = raw > 1000000000000 ? raw : raw * 1000;
+      dt = DateTime.fromMillisecondsSinceEpoch(ms);
+    } catch (_) {
+      return null;
+    }
+  } else if (raw is String) {
+    if (raw.trim().isEmpty) return null;
+    dt = DateTime.tryParse(raw);
   }
-  if (raw is String) return DateTime.tryParse(raw) ?? DateTime.now();
-  return DateTime.now();
+
+  if (dt == null) return null;
+
+  final utc = dt.toUtc();
+  if (utc.isBefore(kMinValidTimestamp) || !utc.isBefore(kMaxValidTimestamp)) {
+    return null;
+  }
+
+  return dt;
 }
 
 class SolarData {
@@ -82,11 +108,37 @@ class SolarData {
     return _parseSafeDouble(rawValue);
   }
 
+  /// JSON haritasından güvenli bir şekilde [SolarData] nesnesi ayrıştırır.
+  ///
+  /// Zaman damgası (`zaman_damgasi`) eksik, null, bozuk veya [kMinValidTimestamp] - [kMaxValidTimestamp]
+  /// aralığı dışındaysa `null` döner.
+  static SolarData? fromJsonOrNull(Map<String, dynamic>? json) {
+    if (json == null) return null;
+    final parsedTime = parseZdToDateTime(json['zaman_damgasi']);
+    if (parsedTime == null) return null;
+
+    try {
+      return SolarData(
+        time: parsedTime,
+        ortamSicaklik: _parseSafeDouble(json['ortam_sicaklik']),
+        ortamNem: _parseSafeDouble(json['ortam_nem']),
+        panelSicaklik: _parseSafeDouble(json['panel_sicaklik']),
+        akim: _parseSafeDouble(json['akim']),
+        gerilim: _parseSafeDouble(json['gerilim']),
+        isinim: _extractIsinim(json),
+        rawGuc: _extractRawGuc(json),
+      );
+    } catch (e) {
+      debugPrint('SolarData.fromJsonOrNull parse error: $e');
+      return null;
+    }
+  }
+
   factory SolarData.fromJson(Map<String, dynamic> json) {
-    final DateTime parsedTime = parseZdToDateTime(json['zaman_damgasi']);
+    final DateTime? parsedTime = parseZdToDateTime(json['zaman_damgasi']);
 
     return SolarData(
-      time: parsedTime,
+      time: parsedTime ?? kMinValidTimestamp,
       ortamSicaklik: _parseSafeDouble(json['ortam_sicaklik']),
       ortamNem: _parseSafeDouble(json['ortam_nem']),
       panelSicaklik: _parseSafeDouble(json['panel_sicaklik']),
