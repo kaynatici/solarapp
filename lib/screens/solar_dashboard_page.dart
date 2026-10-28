@@ -26,9 +26,10 @@ import '../services/export_service.dart';
 import '../services/fcm_service.dart';
 import 'dashboard/settings_tab.dart';
 import 'dashboard/history_tab.dart';
+import 'dashboard/reports_tab.dart';
+import '../widgets/big_stat_card.dart';
 import '../widgets/chart_dropdown.dart';
 import '../utils/chart_utils.dart';
-import '../widgets/animated_counter.dart';
 import '../widgets/fade_slide.dart';
 import '../widgets/live_chart_card.dart';
 import '../widgets/metric_card.dart';
@@ -1765,80 +1766,16 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
     required Color color,
     int decimalPlaces = 1,
   }) {
-    final bool isDark = Theme.of(context).brightness == Brightness.dark;
-    
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
-      decoration: BoxDecoration(
-        color: Theme.of(context).cardColor,
-        borderRadius: BorderRadius.circular(28),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.04),
-            blurRadius: 24,
-            offset: const Offset(0, 12),
-          ),
-        ],
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.1),
-              shape: BoxShape.circle,
-            ),
-            child: Icon(icon, color: color, size: 28),
-          ),
-          const SizedBox(height: 12),
-          Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: isDark ? const Color(0xFFE0E0E0) : const Color(0xFF263238),
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 1.2,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Flexible(
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic,
-              children: [
-                Flexible(
-                  child: AnimatedCounter(
-                    value: numericValue,
-                    decimalPlaces: decimalPlaces,
-                    style: TextStyle(
-                      color: color,
-                      fontSize: 32,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: -1,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 4),
-                Text(
-                  unit,
-                  style: TextStyle(
-                    color: color.withValues(alpha: 0.6),
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
+    return BigStatCard(
+      label: label,
+      numericValue: numericValue,
+      unit: unit,
+      icon: icon,
+      color: color,
+      decimalPlaces: decimalPlaces,
     );
   }
+
 
 
   Widget _chartDashboard() {
@@ -2144,419 +2081,41 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
   // ---- RAPORLAR SAYFASI ----
 
   Widget _reportsPage() {
-    final bool isDark = Theme.of(context).brightness == Brightness.dark;
-    const Color kPrimary = Color(0xFF00897B);
-    final Color kTextDark = isDark ? const Color(0xFFE0E0E0) : const Color(0xFF263238);
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Container(
-          padding: const EdgeInsets.all(24),
-          decoration: BoxDecoration(
-            color: Theme.of(context).cardColor,
-            borderRadius: BorderRadius.circular(24),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.03),
-                blurRadius: 15,
-                offset: const Offset(0, 8),
-              ),
-            ],
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Rapor Kapsamı Seçin',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: kTextDark),
-              ),
-              const SizedBox(height: 16),
-              Wrap(
-                spacing: 10,
-                children: ReportType.values.map((type) {
-                  bool isSelected = selectedReportType == type;
-                  return ChoiceChip(
-                    label: Text(type),
-                    selected: isSelected,
-                    onSelected: (val) => setState(() => selectedReportType = type),
-                    selectedColor: kPrimary,
-                    labelStyle: TextStyle(color: isSelected ? Colors.white : kTextDark),
-                    backgroundColor: isDark ? const Color(0xFF2C2C2C) : Colors.white,
-                    side: BorderSide(color: isSelected ? kPrimary : (isDark ? Colors.grey.shade800 : Colors.grey.shade300)),
-                  );
-                }).toList(),
-              ),
-              const SizedBox(height: 20),
-              Wrap(
-                spacing: 12,
-                runSpacing: 12,
-                children: [
-                  if (selectedReportType == ReportType.aylik) ...[
-                    SizedBox(
-                      width: MediaQuery.of(context).size.width > 400 ? 160 : double.infinity,
-                      child: _buildReportDropdown(
-                        label: 'Ay',
-                        value: months[reportMonth - 1],
-                        options: reportYear == DateTime.now().year 
-                            ? months.sublist(0, DateTime.now().month) 
-                            : months,
-                        onChanged: (val) => setState(() => reportMonth = months.indexOf(val!) + 1),
-                      ),
-                    ),
-                  ],
-                  if (selectedReportType == ReportType.mevsimlik) ...[
-                    SizedBox(
-                      width: MediaQuery.of(context).size.width > 400 ? 160 : double.infinity,
-                      child: _buildReportDropdown(
-                        label: 'Mevsim',
-                        value: selectedSeason,
-                        options: reportYear == DateTime.now().year 
-                            ? seasons.sublist(0, seasons.indexOf(_getCurrentSeason()) + 1)
-                            : seasons,
-                        onChanged: (val) => setState(() => selectedSeason = val!),
-                      ),
-                    ),
-                  ],
-                  SizedBox(
-                    width: MediaQuery.of(context).size.width > 400 ? 120 : double.infinity,
-                    child: _buildReportDropdown(
-                      label: 'Yıl',
-                      value: reportYear.toString(),
-                      options: List.generate(5, (index) => (DateTime.now().year - index).toString()),
-                      onChanged: (val) {
-                        setState(() {
-                          reportYear = int.parse(val!);
-                          if (reportYear == DateTime.now().year) {
-                            if (reportMonth > DateTime.now().month) reportMonth = DateTime.now().month;
-                            int curS = seasons.indexOf(_getCurrentSeason());
-                            if (seasons.indexOf(selectedSeason) > curS) selectedSeason = seasons[curS];
-                          }
-                        });
-                      },
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 24),
-              ScaleButton(
-                onTap: isCalculatingReport ? null : _calculateReport,
-                child: SizedBox(
-                  width: double.infinity,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                    decoration: BoxDecoration(
-                      color: isCalculatingReport ? Colors.grey : kPrimary,
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    alignment: Alignment.center,
-                    child: isCalculatingReport
-                        ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                        : const Text('Raporu Hesapla', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.white)),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 28),
-        if (reportErrorMessage != null)
-          Center(child: Text(reportErrorMessage!, style: const TextStyle(color: Colors.red))),
-        
-        if (!reportHasData)
-          Padding(
-            padding: const EdgeInsets.only(top: 24, bottom: 8),
-            child: Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: isDark ? Colors.orange.withValues(alpha: 0.15) : const Color(0xFFFFF3E0),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: Colors.orange.withValues(alpha: 0.3)),
-              ),
-              child: Row(
-                children: [
-                  const Icon(Icons.info_outline, color: Colors.orange),
-                  const SizedBox(width: 12),
-                  Text(
-                    'Bu dönem için veri bulunamadı.',
-                    style: TextStyle(fontWeight: FontWeight.bold, color: isDark ? Colors.orange[300] : const Color(0xFFE65100)),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        
-        if (totalEnergyReport > 0 || totalPowerReport > 0) ...[
-          if (reportLimitReached)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 20),
-              child: Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: isDark ? const Color(0xFF3E2723) : const Color(0xFFFFF3E0),
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: Colors.orange.shade400, width: 1.5),
-                ),
-                child: Row(
-                  children: [
-                    Icon(Icons.warning_amber_rounded, color: Colors.orange.shade800, size: 28),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Veri Sınırına Ulaşıldı',
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 15,
-                              color: isDark ? Colors.orange.shade200 : Colors.orange.shade900,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            'Maksimum $kMaxReportRecords kayıt güvenlik sınırına ulaşıldı. Sonuçlar eksik olabilir.',
-                            style: TextStyle(
-                              fontSize: 13,
-                              color: isDark ? Colors.orange.shade300 : const Color(0xFFE65100),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          if (MediaQuery.of(context).size.width > 850)
-            Row(
-              children: [
-                Expanded(
-                  child: FadeSlide(
-                    delay: const Duration(milliseconds: 100),
-                    child: _bigStatCard(
-                      label: 'ORTALAMA GÜÇ',
-                      numericValue: totalPowerReport,
-                      unit: 'W',
-                      icon: Icons.bolt_rounded,
-                      color: kPrimary,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: FadeSlide(
-                    delay: const Duration(milliseconds: 200),
-                    child: _bigStatCard(
-                      label: 'TOPLAM ENERJİ',
-                      numericValue: totalEnergyReport,
-                      unit: 'kWh',
-                      icon: Icons.bolt_rounded,
-                      color: kPrimary,
-                      decimalPlaces: 2,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: FadeSlide(
-                    delay: const Duration(milliseconds: 300),
-                    child: _bigStatCard(
-                      label: 'TAHMİNİ GELİR',
-                      numericValue: totalIncomeReport,
-                      unit: 'TL',
-                      icon: Icons.payments_rounded,
-                      color: Colors.orange.shade700,
-                      decimalPlaces: 2,
-                    ),
-                  ),
-                ),
-              ],
-            )
-          else
-            Column(
-              children: [
-                FadeSlide(
-                  delay: const Duration(milliseconds: 100),
-                  child: _bigStatCard(
-                    label: 'ORTALAMA GÜÇ',
-                    numericValue: totalPowerReport,
-                    unit: 'W',
-                    icon: Icons.bolt_rounded,
-                    color: kPrimary,
-                  ),
-                ),
-                const SizedBox(height: 16),
-                FadeSlide(
-                  delay: const Duration(milliseconds: 200),
-                  child: _bigStatCard(
-                    label: 'TOPLAM ENERJİ',
-                    numericValue: totalEnergyReport,
-                    unit: 'kWh',
-                    icon: Icons.bolt_rounded,
-                    color: kPrimary,
-                    decimalPlaces: 2,
-                  ),
-                ),
-                const SizedBox(height: 16),
-                FadeSlide(
-                  delay: const Duration(milliseconds: 300),
-                  child: _bigStatCard(
-                    label: 'TAHMİNİ GELİR',
-                    numericValue: totalIncomeReport,
-                    unit: 'TL',
-                    icon: Icons.payments_rounded,
-                    color: Colors.orange.shade700,
-                    decimalPlaces: 2,
-                  ),
-                ),
-              ],
-            ),
-          const SizedBox(height: 28),
-          SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              onPressed: _downloadPdfReport,
-              icon: const Icon(Icons.picture_as_pdf),
-              label: const Text('PDF Olarak İndir'),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: kPrimary,
-                side: const BorderSide(color: kPrimary),
-                padding: const EdgeInsets.symmetric(vertical: 16),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-              ),
-            ),
-          ),
-        ],
-        const SizedBox(height: 28),
-        _excelExportCard(),
-      ],
-    );
-  }
-
-  Widget _excelExportCard() {
-    final bool isDark = Theme.of(context).brightness == Brightness.dark;
-    const Color kPrimary = Color(0xFF00897B);
-    final Color kTextDark = isDark ? const Color(0xFFE0E0E0) : const Color(0xFF263238);
-
-    return Container(
-      padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-        color: Theme.of(context).cardColor,
-        borderRadius: BorderRadius.circular(24),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.03),
-            blurRadius: 15,
-            offset: const Offset(0, 8),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Icon(Icons.table_chart_rounded, color: kPrimary, size: 24),
-              const SizedBox(width: 12),
-              Text(
-                'Excel Dışa Aktar',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: kTextDark),
-              ),
-            ],
-          ),
-          const SizedBox(height: 20),
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text('Başlangıç', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey)),
-                    const SizedBox(height: 8),
-                    InkWell(
-                      onTap: () => _selectExcelDate(true),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-                        decoration: BoxDecoration(
-                          color: isDark ? const Color(0xFF2C2C2C) : Colors.grey.shade50,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: isDark ? Colors.grey.shade800 : Colors.grey.shade200),
-                        ),
-                        child: Row(
-                          children: [
-                            const Icon(Icons.calendar_today, size: 16, color: kPrimary),
-                            const SizedBox(width: 8),
-                            Text(_formatDateOnly(excelStartDate), style: const TextStyle(fontSize: 14)),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text('Bitiş', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey)),
-                    const SizedBox(height: 8),
-                    InkWell(
-                      onTap: () => _selectExcelDate(false),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-                        decoration: BoxDecoration(
-                          color: isDark ? const Color(0xFF2C2C2C) : Colors.grey.shade50,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: isDark ? Colors.grey.shade800 : Colors.grey.shade200),
-                        ),
-                        child: Row(
-                          children: [
-                            const Icon(Icons.calendar_today, size: 16, color: kPrimary),
-                            const SizedBox(width: 8),
-                            Text(_formatDateOnly(excelEndDate), style: const TextStyle(fontSize: 14)),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 24),
-          if (excelErrorMessage != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 16),
-              child: Text(excelErrorMessage!, style: const TextStyle(color: Colors.red, fontSize: 13)),
-            ),
-          ScaleButton(
-            onTap: isExportingExcel ? null : _exportToExcel,
-            child: Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(vertical: 16),
-              decoration: BoxDecoration(
-                color: isExportingExcel ? Colors.grey : kPrimary,
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  isExportingExcel 
-                      ? const SizedBox(height: 18, width: 18, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                      : const Icon(Icons.download_rounded, color: Colors.white),
-                  const SizedBox(width: 8),
-                  Text(
-                    isExportingExcel ? 'Hazırlanıyor...' : 'Excel Olarak İndir',
-                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
+    return ReportsTab(
+      selectedReportType: selectedReportType,
+      reportYear: reportYear,
+      reportMonth: reportMonth,
+      selectedSeason: selectedSeason,
+      totalPowerReport: totalPowerReport,
+      totalEnergyReport: totalEnergyReport,
+      totalIncomeReport: totalIncomeReport,
+      isCalculatingReport: isCalculatingReport,
+      reportErrorMessage: reportErrorMessage,
+      reportHasData: reportHasData,
+      reportLimitReached: reportLimitReached,
+      excelStartDate: excelStartDate,
+      excelEndDate: excelEndDate,
+      isExportingExcel: isExportingExcel,
+      excelErrorMessage: excelErrorMessage,
+      onReportTypeChanged: (type) => setState(() => selectedReportType = type),
+      onYearChanged: (val) {
+        setState(() {
+          reportYear = int.parse(val);
+          final now = DateTime.now();
+          if (reportYear == now.year) {
+            if (reportMonth > now.month) reportMonth = now.month;
+            int curS = seasons.indexOf(_getCurrentSeason());
+            if (seasons.indexOf(selectedSeason) > curS) selectedSeason = seasons[curS];
+          }
+        });
+      },
+      onMonthChanged: (val) => setState(() => reportMonth = months.indexOf(val) + 1),
+      onSeasonChanged: (val) => setState(() => selectedSeason = val),
+      onCalculate: () => _calculateReport(),
+      onDownloadPdf: () => _downloadPdfReport(),
+      onExportExcel: () => _exportToExcel(),
+      onPickExcelStartDate: () => _selectExcelDate(true),
+      onPickExcelEndDate: () => _selectExcelDate(false),
     );
   }
 
@@ -2663,37 +2222,6 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
         excelErrorMessage = 'Excel oluşturulurken hata: ${e.toString()}';
       });
     }
-  }
-
-  Widget _buildReportDropdown({required String label, required String value, required List<String> options, required Function(String?) onChanged}) {
-    final bool isDark = Theme.of(context).brightness == Brightness.dark;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey)),
-        const SizedBox(height: 6),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF2C2C2C) : Colors.grey.shade50,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: isDark ? Colors.grey.shade800 : Colors.grey.shade200),
-          ),
-          child: DropdownButtonHideUnderline(
-            child: DropdownButton<String>(
-              value: value,
-              isExpanded: true,
-              dropdownColor: isDark ? const Color(0xFF2C2C2C) : Colors.white,
-              items: options.map((e) => DropdownMenuItem(
-                value: e, 
-                child: Text(e, style: TextStyle(color: isDark ? const Color(0xFFE0E0E0) : const Color(0xFF263238))),
-              )).toList(),
-              onChanged: onChanged,
-            ),
-          ),
-        ),
-      ],
-    );
   }
 
   Future<void> _calculateReport() async {
