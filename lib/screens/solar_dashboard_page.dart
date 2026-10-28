@@ -948,56 +948,6 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
     );
   }
 
-  // ignore: unused_element
-  Widget _buildEmptyState(String message, String subtitle, IconData icon, {Key? key}) {
-    final bool isDark = Theme.of(context).brightness == Brightness.dark;
-    return Padding(
-      key: key,
-      padding: const EdgeInsets.symmetric(vertical: 80.0, horizontal: 40.0),
-      child: Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(24),
-              decoration: BoxDecoration(
-                color: isDark ? const Color(0xFF2C2C2E) : Colors.white,
-                shape: BoxShape.circle,
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.1),
-                    blurRadius: 20,
-                    offset: const Offset(0, 10),
-                  ),
-                ],
-              ),
-              child: Icon(icon, size: 64, color: const Color(0xFF00897B)),
-            ),
-            const SizedBox(height: 32),
-            Text(
-              message,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 22,
-                fontWeight: FontWeight.bold,
-                color: isDark ? Colors.white : const Color(0xFF263238),
-              ),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              subtitle,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 15,
-                color: isDark ? Colors.grey[400] : Colors.grey[600],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   Widget _buildWaitingForDataScreen({
     required bool isOffline,
     required String? errorMessage,
