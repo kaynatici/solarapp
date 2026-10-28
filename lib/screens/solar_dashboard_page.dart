@@ -27,11 +27,10 @@ import '../services/fcm_service.dart';
 import 'dashboard/settings_tab.dart';
 import 'dashboard/history_tab.dart';
 import 'dashboard/reports_tab.dart';
+import 'dashboard/charts_tab.dart';
 import '../widgets/big_stat_card.dart';
-import '../widgets/chart_dropdown.dart';
 import '../utils/chart_utils.dart';
 import '../widgets/fade_slide.dart';
-import '../widgets/live_chart_card.dart';
 import '../widgets/metric_card.dart';
 import '../widgets/pulsing_ring_icon.dart';
 import '../widgets/scale_button.dart';
@@ -1779,234 +1778,32 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
 
 
   Widget _chartDashboard() {
-    return Column(
-      children: [
-        Wrap(
-          alignment: WrapAlignment.end,
-          children: [
-            ElevatedButton.icon(
-              onPressed: () {
-                setState(() {
-                  chartConfigs.add(ChartConfig(
-                    xParameter: 'Zaman',
-                    y1Parameter: 'Güç',
-                    y1Color: const Color(0xFF00897B),
-                    timeWindow: '1sa',
-                  ));
-                });
-                _saveSettings();
-              },
-              icon: const Icon(Icons.add),
-              label: const Text('Yeni Grafik Ekle'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF00897B),
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(20),
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 16),
-        ...chartConfigs.asMap().entries.map((entry) {
-          int index = entry.key;
-          ChartConfig config = entry.value;
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 24),
-            child: _buildDynamicChartCard(config, index),
-          );
-        }),
-      ],
-    );
-  }
-
-  Widget _buildDynamicChartCard(ChartConfig config, int index) {
-    return LiveChartCard(
-      config: config,
+    return ChartsTab(
+      chartConfigs: chartConfigs,
       liveService: _liveSeriesService,
       isVisible: selectedPage == 1,
-      canDelete: chartConfigs.length > 1,
-      onDeleteTap: () {
+      onAddChart: () {
+        setState(() {
+          chartConfigs.add(ChartConfig(
+            xParameter: 'Zaman',
+            y1Parameter: 'Güç',
+            y1Color: const Color(0xFF00897B),
+            timeWindow: '1sa',
+          ));
+        });
+        _saveSettings();
+      },
+      onRemoveChart: (index) {
         setState(() {
           chartConfigs.removeAt(index);
         });
         _saveSettings();
       },
-      onSettingsTap: () => _showChartSettingsSheet(config),
-      onWindowChanged: (_) => _saveSettings(),
-    );
-  }
-
-  void _showChartSettingsSheet(ChartConfig config) {
-    final bool isDark = Theme.of(context).brightness == Brightness.dark;
-    const Color kPrimary = Color(0xFF00897B);
-
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (context, setSheetState) {
-            return Container(
-              padding: EdgeInsets.only(
-                left: 24,
-                right: 24,
-                top: 20,
-                bottom: MediaQuery.of(context).viewInsets.bottom + 28,
-              ),
-              decoration: BoxDecoration(
-                color: Theme.of(context).cardColor,
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: isDark ? 0.3 : 0.1),
-                    blurRadius: 20,
-                    offset: const Offset(0, -5),
-                  ),
-                ],
-              ),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Center(
-                      child: Container(
-                        width: 40,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: Colors.grey.withValues(alpha: 0.4),
-                          borderRadius: BorderRadius.circular(2),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          'Grafik Parametreleri',
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.bold,
-                            color: isDark ? const Color(0xFFE0E0E0) : const Color(0xFF263238),
-                          ),
-                        ),
-                        IconButton(
-                          onPressed: () => Navigator.pop(ctx),
-                          icon: const Icon(Icons.close_rounded),
-                        ),
-                      ],
-                    ),
-                    const Divider(height: 24),
-                    Wrap(
-                      spacing: 16,
-                      runSpacing: 16,
-                      children: [
-                        _buildDropdown('X Ekseni', config.xParameter, ChartUtils.xAxisOptions, (val) {
-                          if (val != null) {
-                            setSheetState(() => config.xParameter = val);
-                            setState(() {});
-                            _saveSettings();
-                          }
-                        }),
-                        _buildDropdown('Y1 Ekseni', config.y1Parameter, ChartUtils.yAxisOptions, (val) {
-                          if (val != null) {
-                            setSheetState(() => config.y1Parameter = val);
-                            setState(() {});
-                            _saveSettings();
-                          }
-                        }),
-                        _buildDropdown('Y2 Ekseni (Opsiyonel)', config.y2Parameter ?? 'Yok', ['Yok', ...ChartUtils.yAxisOptions], (val) {
-                          setSheetState(() {
-                            config.y2Parameter = (val == 'Yok') ? null : val;
-                          });
-                          setState(() {});
-                          _saveSettings();
-                        }),
-                        _buildDropdown('Y1 Rengi', ChartUtils.getColorName(config.y1Color), ChartUtils.colorOptions, (val) {
-                          if (val != null) {
-                            setSheetState(() => config.y1Color = ChartUtils.getColorFromName(val));
-                            setState(() {});
-                            _saveSettings();
-                          }
-                        }),
-                        if (config.y2Parameter != null && config.y2Parameter != 'Yok')
-                          _buildDropdown('Y2 Rengi', ChartUtils.getColorName(config.y2Color ?? Colors.blue), ChartUtils.colorOptions, (val) {
-                            if (val != null) {
-                              setSheetState(() => config.y2Color = ChartUtils.getColorFromName(val));
-                              setState(() {});
-                              _saveSettings();
-                            }
-                          }),
-                      ],
-                    ),
-                    const SizedBox(height: 20),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Değerleri Normalize Et',
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.bold,
-                                color: isDark ? const Color(0xFFE0E0E0) : const Color(0xFF263238),
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            const Text(
-                              'Farklı birimlerdeki eğrileri ortak ölçekte kıyaslar',
-                              style: TextStyle(fontSize: 12, color: Colors.grey),
-                            ),
-                          ],
-                        ),
-                        Switch(
-                          value: config.isNormalized,
-                          activeThumbColor: kPrimary,
-                          onChanged: (val) {
-                            setSheetState(() => config.isNormalized = val);
-                            setState(() {});
-                            _saveSettings();
-                          },
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 24),
-                    SizedBox(
-                      width: double.infinity,
-                      child: ElevatedButton(
-                        onPressed: () => Navigator.pop(ctx),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: kPrimary,
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                        ),
-                        child: const Text('Kaydet ve Kapat', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        );
+      onConfigChanged: (index, config) {
+        setState(() {});
+        _saveSettings();
       },
-    );
-  }
-
-  Widget _buildDropdown(String label, String value, List<String> options, ValueChanged<String?> onChanged) {
-    return ChartDropdown(
-      label: label,
-      value: value,
-      options: options,
-      onChanged: onChanged,
+      onWindowChanged: (_) => _saveSettings(),
     );
   }
 
