@@ -75,7 +75,7 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
   bool isLoading = true;
   String? errorMessage;
 
-  // Geçmiş Sayfası Veri Durumu (15 Dakikalık Bloklar)
+  // Geçmiş Sayfası Veri Durumu (10 dk, kDailyBlocksCount = 144 blok)
   DateTime selectedDate = DateTime.now();
   List<SolarData?> historyIntervalData = [];
   bool isLoadingHistory = false;
