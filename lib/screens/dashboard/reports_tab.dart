@@ -41,20 +41,7 @@ class ReportsTab extends StatelessWidget {
   final VoidCallback onPickExcelStartDate;
   final VoidCallback onPickExcelEndDate;
 
-  static const List<String> months = [
-    'Ocak',
-    'Şubat',
-    'Mart',
-    'Nisan',
-    'Mayıs',
-    'Haziran',
-    'Temmuz',
-    'Ağustos',
-    'Eylül',
-    'Ekim',
-    'Kasım',
-    'Aralık',
-  ];
+  static const List<String> months = kMonths;
   static const List<String> seasons = SeasonType.values;
 
   const ReportsTab({

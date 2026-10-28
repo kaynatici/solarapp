@@ -118,3 +118,19 @@ class SeasonType {
   static const String sonbahar = 'Sonbahar';
   static const List<String> values = [kis, ilkbahar, yaz, sonbahar];
 }
+
+/// Yılın 12 ayı (Ocak'tan Aralık'a).
+const List<String> kMonths = [
+  'Ocak',
+  'Şubat',
+  'Mart',
+  'Nisan',
+  'Mayıs',
+  'Haziran',
+  'Temmuz',
+  'Ağustos',
+  'Eylül',
+  'Ekim',
+  'Kasım',
+  'Aralık',
+];

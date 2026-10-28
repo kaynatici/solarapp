@@ -98,7 +98,7 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
   int reportMonth = DateTime.now().month;
   String selectedSeason = SeasonType.ilkbahar;
   final List<String> seasons = SeasonType.values;
-  final List<String> months = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
+  final List<String> months = kMonths;
 
   double totalPowerReport = 0;
   double totalEnergyReport = 0;
