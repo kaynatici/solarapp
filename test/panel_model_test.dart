@@ -69,5 +69,53 @@ void main() {
       expect(panel.olusturmaTarihi, isNull);
       expect(panel.eskiYol, isFalse);
     });
+
+    test('toMapWithId önbellek için id ve epoch ms üretir', () {
+      final panel = Panel(
+        id: 'p_cache',
+        ad: 'Çatı 2',
+        enlem: 37.1,
+        boylam: 36.2,
+        birimFiyat: 2.9,
+        olcumAraligiDk: 10,
+        uyeUidler: ['u_cache'],
+        olusturmaTarihi: DateTime.utc(2026, 5, 1, 10, 0, 0),
+        eskiYol: true,
+      );
+
+      final map = panel.toMapWithId();
+
+      expect(map['id'], equals('p_cache'));
+      expect(map['ad'], equals('Çatı 2'));
+      expect(map['eskiYol'], isTrue);
+      expect(map['olusturmaTarihi'], equals(DateTime.utc(2026, 5, 1, 10, 0, 0).millisecondsSinceEpoch));
+    });
+
+    test('Panel equality ve hashCode doğru çalışır', () {
+      const p1 = Panel(
+        id: 'p_eq',
+        ad: 'Panel A',
+        enlem: 37.0,
+        boylam: 36.0,
+        birimFiyat: 2.0,
+        olcumAraligiDk: 10,
+        uyeUidler: ['u1'],
+        eskiYol: false,
+      );
+
+      const p2 = Panel(
+        id: 'p_eq',
+        ad: 'Panel A',
+        enlem: 37.0,
+        boylam: 36.0,
+        birimFiyat: 2.0,
+        olcumAraligiDk: 10,
+        uyeUidler: ['u1'],
+        eskiYol: false,
+      );
+
+      expect(p1, equals(p2));
+      expect(p1.hashCode, equals(p2.hashCode));
+    });
   });
 }

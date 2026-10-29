@@ -62,5 +62,43 @@ class Panel {
         'eskiYol': eskiYol,
       };
 
+  /// SharedPreferences ve çevrimdışı önbellekleme için id dahil JSON haritası.
+  Map<String, dynamic> toMapWithId() => {
+        'id': id,
+        'ad': ad,
+        'enlem': enlem,
+        'boylam': boylam,
+        'birimFiyat': birimFiyat,
+        'olcumAraligiDk': olcumAraligiDk,
+        'uyeUidler': uyeUidler,
+        if (olusturmaTarihi != null)
+          'olusturmaTarihi': olusturmaTarihi!.millisecondsSinceEpoch,
+        'eskiYol': eskiYol,
+      };
+
   bool isMember(String? uid) => uid != null && uyeUidler.contains(uid);
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Panel &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          ad == other.ad &&
+          enlem == other.enlem &&
+          boylam == other.boylam &&
+          birimFiyat == other.birimFiyat &&
+          olcumAraligiDk == other.olcumAraligiDk &&
+          eskiYol == other.eskiYol;
+
+  @override
+  int get hashCode => Object.hash(
+        id,
+        ad,
+        enlem,
+        boylam,
+        birimFiyat,
+        olcumAraligiDk,
+        eskiYol,
+      );
 }
