@@ -167,12 +167,33 @@ class _AuthGateState extends State<AuthGate> {
         // Başarılı sorguyu önbelleğe yaz (kullanıcı izolasyonu: cached_user_panels_<uid>)
         await _panelRepo.saveCachedPanels(prefs, widget.user.uid, panels);
       } catch (e) {
-        debugPrint("AuthGate panel sorgusu hatası: $e");
-        final cached = _panelRepo.getCachedPanels(prefs, widget.user.uid);
-        if (cached.isNotEmpty) {
-          panels = cached;
+        final String? code = (e is FirebaseException) ? e.code : null;
+        debugPrint("AuthGate panel sorgusu hatası ($code): $e");
+
+        if (code == 'unavailable' || code == 'deadline-exceeded') {
+          final cached = _panelRepo.getCachedPanels(prefs, widget.user.uid);
+          if (cached.isNotEmpty) {
+            panels = cached;
+          } else {
+            // Ağ hatası ve önbellek de yoksa: hata ekranı + Tekrar Dene
+            if (!mounted) return;
+            setState(() {
+              _errorMessage = e.toString();
+              _isLoading = false;
+            });
+            return;
+          }
+        } else if (code == 'permission-denied') {
+          // Yetki reddedildi: önbellek silinir ve kesinlikle kullanılmaz
+          await _panelRepo.clearCachedPanels(prefs, widget.user.uid);
+          if (!mounted) return;
+          setState(() {
+            _errorMessage = e.toString();
+            _isLoading = false;
+          });
+          return;
         } else {
-          // Panel listesi ağ hatası ve önbellek de yoksa: hata ekranı + Tekrar Dene
+          // Bilinmeyen veya diğer hata: önbellek kullanılmaz, hata ekranı gösterilir
           if (!mounted) return;
           setState(() {
             _errorMessage = e.toString();

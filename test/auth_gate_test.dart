@@ -172,19 +172,20 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
   });
 
-  testWidgets('Panel sorgusu ağ hatası verirse ve önbellek varsa önbellekten açılır', (WidgetTester tester) async {
+  testWidgets('Panel sorgusu unavailable hatası verirse ve önbellek varsa önbellekten açılır', (WidgetTester tester) async {
     final mockFcm = MockFcmService(repository: MockSolarRepository());
-    final user = MockUser(uid: 'uid_cached', email: 'cached@example.com');
+    final user = MockUser(uid: 'uid_cached_unavail', email: 'cached@example.com');
 
-    // SharedPreferences'ta önceden kaydedilmiş panel listesi var
     final prefs = await SharedPreferences.getInstance();
-    await PanelRepository().saveCachedPanels(prefs, 'uid_cached', [legacyPanel]);
+    await PanelRepository().saveCachedPanels(prefs, 'uid_cached_unavail', [legacyPanel]);
 
     await tester.pumpWidget(
       MaterialApp(
         home: AuthGate(
           user: user,
-          panelRepository: FakePanelRepository(errorToThrow: Exception('Ağ hatası: Firestore unavailable')),
+          panelRepository: FakePanelRepository(
+            errorToThrow: FirebaseException(plugin: 'cloud_firestore', code: 'unavailable'),
+          ),
           fcmService: mockFcm,
           userDocFetcher: (uid) async => {'email': 'cached@example.com', 'yetkili': true},
         ),
@@ -202,6 +203,160 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
   });
 
+  testWidgets('Panel sorgusu deadline-exceeded hatası verirse ve önbellek varsa önbellekten açılır', (WidgetTester tester) async {
+    final mockFcm = MockFcmService(repository: MockSolarRepository());
+    final user = MockUser(uid: 'uid_cached_deadline', email: 'deadline@example.com');
+
+    final prefs = await SharedPreferences.getInstance();
+    await PanelRepository().saveCachedPanels(prefs, 'uid_cached_deadline', [legacyPanel]);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AuthGate(
+          user: user,
+          panelRepository: FakePanelRepository(
+            errorToThrow: FirebaseException(plugin: 'cloud_firestore', code: 'deadline-exceeded'),
+          ),
+          fcmService: mockFcm,
+          userDocFetcher: (uid) async => {'email': 'deadline@example.com', 'yetkili': true},
+        ),
+      ),
+    );
+
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(find.byType(SolarDashboardPage), findsOneWidget);
+
+    // Dashboard'u temizle (periodic timer'ı iptal etmek için)
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('Panel sorgusu permission-denied verirse: önbellek silinir, kullanılmaz ve hata ekranı gösterilir', (WidgetTester tester) async {
+    final mockFcm = MockFcmService(repository: MockSolarRepository());
+    final user = MockUser(uid: 'uid_perm_denied', email: 'perm@example.com');
+
+    final prefs = await SharedPreferences.getInstance();
+    await PanelRepository().saveCachedPanels(prefs, 'uid_perm_denied', [legacyPanel]);
+    expect(PanelRepository().getCachedPanels(prefs, 'uid_perm_denied'), isNotEmpty);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AuthGate(
+          user: user,
+          panelRepository: FakePanelRepository(
+            errorToThrow: FirebaseException(plugin: 'cloud_firestore', code: 'permission-denied'),
+          ),
+          fcmService: mockFcm,
+          userDocFetcher: (uid) async => {'email': 'perm@example.com', 'yetkili': true},
+        ),
+      ),
+    );
+
+    await tester.pumpAndSettle();
+
+    expect(find.byType(SolarDashboardPage), findsNothing);
+    expect(find.byType(AccessPendingPage), findsOneWidget);
+    expect(find.text('Tekrar Dene'), findsOneWidget);
+    expect(mockFcm.setupFcmCallCount, equals(0));
+
+    // Önbelleğin silindiğini doğrula
+    expect(PanelRepository().getCachedPanels(prefs, 'uid_perm_denied'), isEmpty);
+  });
+
+  testWidgets('Panel sorgusu bilinmeyen hata verirse: önbellek kullanılmaz ve hata ekranı gösterilir', (WidgetTester tester) async {
+    final mockFcm = MockFcmService(repository: MockSolarRepository());
+    final user = MockUser(uid: 'uid_unknown_err', email: 'unknown@example.com');
+
+    final prefs = await SharedPreferences.getInstance();
+    await PanelRepository().saveCachedPanels(prefs, 'uid_unknown_err', [legacyPanel]);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AuthGate(
+          user: user,
+          panelRepository: FakePanelRepository(
+            errorToThrow: Exception('Bilinmeyen dahili hata'),
+          ),
+          fcmService: mockFcm,
+          userDocFetcher: (uid) async => {'email': 'unknown@example.com', 'yetkili': true},
+        ),
+      ),
+    );
+
+    await tester.pumpAndSettle();
+
+    expect(find.byType(SolarDashboardPage), findsNothing);
+    expect(find.byType(AccessPendingPage), findsOneWidget);
+    expect(find.text('Tekrar Dene'), findsOneWidget);
+    expect(mockFcm.setupFcmCallCount, equals(0));
+  });
+
+  testWidgets('Başarılı sorgu önbelleği günceller; çıkarılan panel listeden kaybolur ve ilk panele düşer', (WidgetTester tester) async {
+    final mockFcm = MockFcmService(repository: MockSolarRepository());
+    final user = MockUser(uid: 'uid_updated_cache', email: 'updated@example.com');
+
+    final panelA = Panel(
+      id: 'panel_a',
+      ad: 'Panel A',
+      enlem: 39.0,
+      boylam: 32.0,
+      birimFiyat: 2.0,
+      olcumAraligiDk: 1,
+      uyeUidler: const ['uid_updated_cache'],
+      olusturmaTarihi: DateTime(2026, 1, 1),
+      eskiYol: false,
+    );
+    final panelB = Panel(
+      id: 'panel_b',
+      ad: 'Panel B (Çıkarılacak)',
+      enlem: 40.0,
+      boylam: 29.0,
+      birimFiyat: 3.0,
+      olcumAraligiDk: 1,
+      uyeUidler: const ['uid_updated_cache'],
+      olusturmaTarihi: DateTime(2026, 1, 1),
+      eskiYol: false,
+    );
+
+    final prefs = await SharedPreferences.getInstance();
+    // Önceden panelB seçilmiş ve önbellekte her iki panel var
+    await PanelRepository().saveCachedPanels(prefs, 'uid_updated_cache', [panelA, panelB]);
+    await PanelRepository().setSelectedPanelId(prefs, 'panel_b');
+
+    // Sunucu sorgusu yalnızca panelA döndürüyor (kullanıcı panelB'den çıkarılmış)
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AuthGate(
+          user: user,
+          panelRepository: FakePanelRepository(panelsToReturn: [panelA]),
+          fcmService: mockFcm,
+          userDocFetcher: (uid) async => {'email': 'updated@example.com', 'yetkili': true},
+        ),
+      ),
+    );
+
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(find.byType(SolarDashboardPage), findsOneWidget);
+
+    // Önbellek yalnızca panelA ile güncellendi
+    final updatedCache = PanelRepository().getCachedPanels(prefs, 'uid_updated_cache');
+    expect(updatedCache.length, equals(1));
+    expect(updatedCache.first.id, equals('panel_a'));
+
+    // Seçili panel artık listede olmayan panelB yerine panelA'ya düştü
+    expect(PanelRepository().getSelectedPanelId(prefs), equals('panel_a'));
+
+    // Dashboard'u temizle
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 1));
+  });
+
   testWidgets('Panel sorgusu ağ hatası verirse ve önbellek YOKSA hata mesajı + Tekrar Dene gösterilir (yetkisiz sayılmaz)', (WidgetTester tester) async {
     final mockFcm = MockFcmService(repository: MockSolarRepository());
     final user = MockUser(uid: 'uid_net_err', email: 'network_err@example.com');
@@ -210,7 +365,9 @@ void main() {
       MaterialApp(
         home: AuthGate(
           user: user,
-          panelRepository: FakePanelRepository(errorToThrow: Exception('unavailable')),
+          panelRepository: FakePanelRepository(
+            errorToThrow: FirebaseException(plugin: 'cloud_firestore', code: 'unavailable'),
+          ),
           fcmService: mockFcm,
           userDocFetcher: (uid) async => {'email': 'network_err@example.com', 'yetkili': true},
         ),
@@ -222,5 +379,68 @@ void main() {
     expect(find.byType(AccessPendingPage), findsOneWidget);
     expect(find.text('Tekrar Dene'), findsOneWidget);
     expect(mockFcm.setupFcmCallCount, equals(0));
+  });
+
+  testWidgets('yetkili kullanıcıda FCM bir kez kurulur, panel değişiminde tekrar kurulmaz', (WidgetTester tester) async {
+    final mockFcm = MockFcmService(repository: MockSolarRepository());
+    final user = MockUser(uid: 'uid_fcm_once', email: 'fcm_once@example.com');
+
+    final panel1 = Panel(
+      id: 'panel_1',
+      ad: 'Panel 1',
+      enlem: 39.0,
+      boylam: 32.0,
+      birimFiyat: 2.0,
+      olcumAraligiDk: 1,
+      uyeUidler: const ['uid_fcm_once'],
+      olusturmaTarihi: DateTime(2026, 1, 1),
+      eskiYol: false,
+    );
+    final panel2 = Panel(
+      id: 'panel_2',
+      ad: 'Panel 2',
+      enlem: 40.0,
+      boylam: 29.0,
+      birimFiyat: 3.0,
+      olcumAraligiDk: 1,
+      uyeUidler: const ['uid_fcm_once'],
+      olusturmaTarihi: DateTime(2026, 1, 1),
+      eskiYol: false,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AuthGate(
+          user: user,
+          panelRepository: FakePanelRepository(panelsToReturn: [panel1, panel2]),
+          fcmService: mockFcm,
+          userDocFetcher: (uid) async => {'email': 'fcm_once@example.com', 'yetkili': true},
+        ),
+      ),
+    );
+
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(seconds: 1));
+
+    // İlk açılışta setupFCM tam 1 kez çağrıldı
+    expect(mockFcm.setupFcmCallCount, equals(1));
+
+    // SolarDashboardPage'in onPanelChanged callback'ini çağırarak panel2'ye geçiş yapalım
+    final dashboardFinder = find.byType(SolarDashboardPage);
+    expect(dashboardFinder, findsOneWidget);
+    final dashboard = tester.widget<SolarDashboardPage>(dashboardFinder);
+    dashboard.onPanelChanged?.call(panel2);
+
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(seconds: 1));
+
+    // Panel değişti ancak setupFCM tekrar çağrılmadı (hâlâ 1)
+    expect(mockFcm.setupFcmCallCount, equals(1));
+
+    // Dashboard'u temizle
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 1));
   });
 }
