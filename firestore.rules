@@ -9,7 +9,14 @@ service cloud.firestore {
         get(/databases/$(database)/documents/kullanicilar/$(request.auth.uid)).data.get('yetkili', false) == true;
     }
 
-    // bildirimler koleksiyonu
+    // Belirtilen panelin üyesi olup olmadığını kontrol eden fonksiyon (alt koleksiyonlar için)
+    function isMember(panelId) {
+      return request.auth != null &&
+        exists(/databases/$(database)/documents/paneller/$(panelId)) &&
+        request.auth.uid in get(/databases/$(database)/documents/paneller/$(panelId)).data.uyeUidler;
+    }
+
+    // bildirimler koleksiyonu (Kökteki legacy bildirimler)
     // - Okuma: yalnızca yetkili kullanıcılara açık (isAuthorized())
     // - Güncelleme: yetkili kullanıcı SADECE 'okundu' alanını güncelleyebilir ve yeni değer yalnızca true olabilir
     // - Oluşturma/Silme: yalnızca backend/admin SDK yetkili
@@ -21,7 +28,7 @@ service cloud.firestore {
       allow create, delete: if false;
     }
 
-    // sensorVerisi koleksiyonu (ve alt koleksiyonları dakikalik, saatlik vb.)
+    // sensorVerisi koleksiyonu (ve alt koleksiyonları dakikalik, saatlik vb. legacy yollar)
     // - Okuma: yalnızca yetkili kullanıcıya açık (isAuthorized())
     // - Yazma: istemci doğrudan yazamaz (backend / Admin SDK yazar)
     match /sensorVerisi/{document=**} {
@@ -40,6 +47,36 @@ service cloud.firestore {
       allow update: if request.auth != null && request.auth.uid == userId &&
         !request.resource.data.diff(resource.data).affectedKeys().hasAny(['yetkili']);
       allow delete: if false;
+    }
+
+    // paneller koleksiyonu (Çoklu panel desteği)
+    // - Read: Yalnızca üye olan kullanıcılar okuyabilir (resource.data.uyeUidler üzerinden kontrol edilir;
+    //   böylece where('uyeUidler', 'array-contains', uid) LİSTE sorgusu güvenlik kuralları tarafından doğrulanır).
+    // - Create/Update/Delete: İstemciden kapalı (yalnızca Admin/Backend yönetebilir).
+    match /paneller/{panelId} {
+      allow read: if request.auth != null &&
+        request.auth.uid in resource.data.uyeUidler;
+      allow create, update, delete: if false;
+
+      // Alt koleksiyonlar: dakikalik ve saatlik
+      match /dakikalik/{docId} {
+        allow read: if isMember(panelId);
+        allow write: if false;
+      }
+
+      match /saatlik/{docId} {
+        allow read: if isMember(panelId);
+        allow write: if false;
+      }
+
+      // Alt koleksiyon: bildirimler
+      match /bildirimler/{docId} {
+        allow read: if isMember(panelId);
+        allow update: if isMember(panelId) &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['okundu']) &&
+          request.resource.data.okundu == true;
+        allow create, delete: if false;
+      }
     }
   }
 }

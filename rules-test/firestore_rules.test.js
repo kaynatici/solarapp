@@ -283,4 +283,210 @@ describe('Firestore Güvenlik Kuralları Testleri', () => {
       );
     });
   });
+
+  describe('4. paneller/{panelId} Çoklu Panel Güvenlik Kuralları', () => {
+    beforeEach(async () => {
+      // Test panellerini admin ortamında oluştur
+      await testEnv.withSecurityRulesDisabled(async (adminContext) => {
+        const adminDb = adminContext.firestore();
+
+        // panel_1: user_uye ve user_AB üye
+        await adminDb.collection('paneller').doc('panel_1').set({
+          ad: 'Çatı Paneli 1',
+          enlem: 37.58,
+          boylam: 36.93,
+          birimFiyat: 2.75,
+          olcumAraligiDk: 10,
+          uyeUidler: ['user_uye', 'user_AB'],
+          olusturmaTarihi: new Date(),
+          eskiYol: false,
+        });
+
+        // panel_1 alt koleksiyon belgeleri
+        await adminDb.collection('paneller').doc('panel_1').collection('dakikalik').doc('d1').set({
+          guc: 1500,
+          zaman_damgasi: new Date(),
+        });
+        await adminDb.collection('paneller').doc('panel_1').collection('saatlik').doc('s1').set({
+          enerji_kwh: 3.5,
+          zaman_damgasi: new Date(),
+        });
+        await adminDb.collection('paneller').doc('panel_1').collection('bildirimler').doc('b1').set({
+          baslik: 'Panel Uyarısı',
+          okundu: false,
+        });
+
+        // panel_2: user_B ve user_AB üye
+        await adminDb.collection('paneller').doc('panel_2').set({
+          ad: 'Arazi Paneli 2',
+          enlem: 37.60,
+          boylam: 36.95,
+          birimFiyat: 2.75,
+          olcumAraligiDk: 10,
+          uyeUidler: ['user_B', 'user_AB'],
+          olusturmaTarihi: new Date(),
+          eskiYol: false,
+        });
+      });
+    });
+
+    it('Üye kendi panelini okur; üye olmayan okuyamaz; giriş yapmamış okuyamaz', async () => {
+      const uyeDb = testEnv.authenticatedContext('user_uye').firestore();
+      const yabanciDb = testEnv.authenticatedContext('user_yabanci').firestore();
+      const misafirDb = testEnv.unauthenticatedContext().firestore();
+
+      // Üye kendi panelini okuyabilir
+      await assertSucceeds(
+        uyeDb.collection('paneller').doc('panel_1').get()
+      );
+
+      // Üye olmayan kullanıcı okuyamaz
+      await assertFails(
+        yabanciDb.collection('paneller').doc('panel_1').get()
+      );
+
+      // Giriş yapmamış misafir kullanıcı okuyamaz
+      await assertFails(
+        misafirDb.collection('paneller').doc('panel_1').get()
+      );
+    });
+
+    it('Üye, array-contains sorgusuyla yalnızca kendi panellerini listeler; filtresiz liste sorgusu reddedilir', async () => {
+      const uyeDb = testEnv.authenticatedContext('user_uye').firestore();
+
+      // Başarılı: Kendi UID'si ile array-contains LİSTE sorgusu kurallardan geçer
+      await assertSucceeds(
+        uyeDb.collection('paneller').where('uyeUidler', 'array-contains', 'user_uye').get()
+      );
+
+      // Başarısız: Filtresiz tüm panelleri listeleme girişimi reddedilir
+      await assertFails(
+        uyeDb.collection('paneller').get()
+      );
+
+      // Başarısız: Başka bir kullanıcının UID'si ile listeleme girişimi reddedilir
+      await assertFails(
+        uyeDb.collection('paneller').where('uyeUidler', 'array-contains', 'user_yabanci').get()
+      );
+    });
+
+    it('Üye olmayan başka panelin dakikalik/saatlik/bildirimler belgelerini okuyamaz', async () => {
+      const uyeDb = testEnv.authenticatedContext('user_uye').firestore();
+      const yabanciDb = testEnv.authenticatedContext('user_yabanci').firestore();
+      const misafirDb = testEnv.unauthenticatedContext().firestore();
+
+      // Üye alt koleksiyon belgelerini okuyabilir
+      await assertSucceeds(
+        uyeDb.collection('paneller').doc('panel_1').collection('dakikalik').doc('d1').get()
+      );
+      await assertSucceeds(
+        uyeDb.collection('paneller').doc('panel_1').collection('saatlik').doc('s1').get()
+      );
+      await assertSucceeds(
+        uyeDb.collection('paneller').doc('panel_1').collection('bildirimler').doc('b1').get()
+      );
+
+      // Üye olmayan alt koleksiyon belgelerini OKUYAMAZ
+      await assertFails(
+        yabanciDb.collection('paneller').doc('panel_1').collection('dakikalik').doc('d1').get()
+      );
+      await assertFails(
+        yabanciDb.collection('paneller').doc('panel_1').collection('saatlik').doc('s1').get()
+      );
+      await assertFails(
+        yabanciDb.collection('paneller').doc('panel_1').collection('bildirimler').doc('b1').get()
+      );
+
+      // Giriş yapmamış kullanıcı OKUYAMAZ
+      await assertFails(
+        misafirDb.collection('paneller').doc('panel_1').collection('dakikalik').doc('d1').get()
+      );
+    });
+
+    it('Kullanıcı panel belgesini create/update/delete edemez (uyeUidler\'e kendini ekleyemez)', async () => {
+      const userDb = testEnv.authenticatedContext('user_yabanci').firestore();
+
+      // Panel oluşturamaz
+      await assertFails(
+        userDb.collection('paneller').doc('panel_yeni').set({
+          ad: 'Yetkisiz Panel',
+          uyeUidler: ['user_yabanci'],
+        })
+      );
+
+      // Mevcut panelin uyeUidler listesine kendini ekleyemez / güncelleyemez
+      await assertFails(
+        userDb.collection('paneller').doc('panel_1').update({
+          uyeUidler: ['user_uye', 'user_AB', 'user_yabanci'],
+        })
+      );
+
+      // Paneli silemez
+      await assertFails(
+        userDb.collection('paneller').doc('panel_1').delete()
+      );
+    });
+
+    it('Üye bildirimde yalnızca okundu:true yazabilir', async () => {
+      const uyeDb = testEnv.authenticatedContext('user_uye').firestore();
+      const yabanciDb = testEnv.authenticatedContext('user_yabanci').firestore();
+
+      // Başarılı: Üye bildirimi okundu: true yapabilir
+      await assertSucceeds(
+        uyeDb.collection('paneller').doc('panel_1').collection('bildirimler').doc('b1').update({
+          okundu: true,
+        })
+      );
+
+      // Başarısız: okundu: false yapmaya çalışırsa reddedilir
+      await assertFails(
+        uyeDb.collection('paneller').doc('panel_1').collection('bildirimler').doc('b1').update({
+          okundu: false,
+        })
+      );
+
+      // Başarısız: Başka bir alanı (ör. baslik) değiştirmeye çalışırsa reddedilir
+      await assertFails(
+        uyeDb.collection('paneller').doc('panel_1').collection('bildirimler').doc('b1').update({
+          okundu: true,
+          baslik: 'Hacked',
+        })
+      );
+
+      // Başarısız: Üye olmayan bildirim güncelleyemez
+      await assertFails(
+        yabanciDb.collection('paneller').doc('panel_1').collection('bildirimler').doc('b1').update({
+          okundu: true,
+        })
+      );
+
+      // Başarısız: İstemci yeni bildirim oluşturamaz veya silemez
+      await assertFails(
+        uyeDb.collection('paneller').doc('panel_1').collection('bildirimler').doc('b2').set({
+          baslik: 'İstemci Bildirimi',
+        })
+      );
+      await assertFails(
+        uyeDb.collection('paneller').doc('panel_1').collection('bildirimler').doc('b1').delete()
+      );
+    });
+
+    it('İki panelli kullanıcı ikisini de okur, A panelinin üyesi B\'yi okuyamaz', async () => {
+      const userABDb = testEnv.authenticatedContext('user_AB').firestore();
+      const userUyeDb = testEnv.authenticatedContext('user_uye').firestore();
+      const userBDb = testEnv.authenticatedContext('user_B').firestore();
+
+      // İki panelli kullanıcı (user_AB) hem panel_1 hem panel_2 okuyabilir
+      await assertSucceeds(userABDb.collection('paneller').doc('panel_1').get());
+      await assertSucceeds(userABDb.collection('paneller').doc('panel_2').get());
+
+      // panel_1 üyesi olan user_uye panel_1'i okur, panel_2'yi OKUYAMAZ
+      await assertSucceeds(userUyeDb.collection('paneller').doc('panel_1').get());
+      await assertFails(userUyeDb.collection('paneller').doc('panel_2').get());
+
+      // panel_2 üyesi olan user_B panel_2'yi okur, panel_1'i OKUYAMAZ
+      await assertSucceeds(userBDb.collection('paneller').doc('panel_2').get());
+      await assertFails(userBDb.collection('paneller').doc('panel_1').get());
+    });
+  });
 });
