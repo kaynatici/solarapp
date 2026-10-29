@@ -135,6 +135,7 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
   String cacheSizeStr = '0 KB';
 
   late final FcmService _fcmService;
+  void Function(int page)? _navigationCallback;
 
   late final Panel _panel;
   late final PanelPaths _panelPaths;
@@ -156,21 +157,23 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
     _initialLoad();
     if (widget.fcmService != null) {
       _fcmService = widget.fcmService!;
-      _fcmService.attachNavigation((page) {
+      _navigationCallback = (page) {
         if (!mounted) return;
         setState(() {
           selectedPage = page;
         });
-      });
+      };
+      _fcmService.attachNavigation(_navigationCallback!);
     } else {
+      _navigationCallback = (page) {
+        if (!mounted) return;
+        setState(() {
+          selectedPage = page;
+        });
+      };
       _fcmService = FcmService(
         repository: _repository,
-        onNavigate: (page) {
-          if (!mounted) return;
-          setState(() {
-            selectedPage = page;
-          });
-        },
+        onNavigate: _navigationCallback,
       );
       _fcmService.setupFCM();
     }
@@ -312,7 +315,11 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
     _connectivityTimer?.cancel();
     _saatlikSubscription?.cancel();
     _bildirimlerSubscription?.cancel();
-    _fcmService.detachNavigation();
+    if (_navigationCallback != null) {
+      _fcmService.detachNavigation(_navigationCallback);
+    } else {
+      _fcmService.detachNavigation();
+    }
     if (widget.fcmService == null) {
       _fcmService.cancelSubscriptions();
     }

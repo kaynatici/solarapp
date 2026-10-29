@@ -105,8 +105,13 @@ class FcmService {
   }
 
   /// Sayfa dispose olduğunda ölü state'e callback gitmemesi için çözülür.
-  void detachNavigation() {
-    _onNavigate = null;
+  /// [callback] verilmişse YALNIZCA aktif callback onunla eşleştiğinde çözülür;
+  /// böylece yeni sayfanın initState'inde bağlanan callback eski sayfanın
+  /// dispose'undaki detach çağrısıyla kazara silinmez.
+  void detachNavigation([void Function(int page)? callback]) {
+    if (callback == null || _onNavigate == callback) {
+      _onNavigate = null;
+    }
   }
 
   /// Bildirim kategorisine göre yönlendirilecek sekme/sayfa indeksini belirler:

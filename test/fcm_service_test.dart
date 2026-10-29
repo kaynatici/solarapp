@@ -1,4 +1,4 @@
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:solar_app/services/fcm_service.dart';
 import 'package:solar_app/services/notification_service.dart';
@@ -14,6 +14,45 @@ class MockSolarRepository implements SolarRepository {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class TestLifecyclePage extends StatefulWidget {
+  final String panelId;
+  final FcmService fcmService;
+  final ValueChanged<int> onPageReceived;
+
+  const TestLifecyclePage({
+    super.key,
+    required this.panelId,
+    required this.fcmService,
+    required this.onPageReceived,
+  });
+
+  @override
+  State<TestLifecyclePage> createState() => _TestLifecyclePageState();
+}
+
+class _TestLifecyclePageState extends State<TestLifecyclePage> {
+  void _callback(int page) {
+    widget.onPageReceived(page);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    widget.fcmService.attachNavigation(_callback);
+  }
+
+  @override
+  void dispose() {
+    widget.fcmService.detachNavigation(_callback);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(widget.panelId);
+  }
 }
 
 void main() {
@@ -214,6 +253,96 @@ void main() {
       // Detach sonrası ölü callback çağrılmaz
       fcmService.handleNotificationTap({'kategori': 'baglanti'});
       expect(callCount, equals(1));
+      expect(fcmService.pendingNavigation, isNotNull);
+    });
+
+    testWidgets('KANIT: ValueKey değişiminde yeni sayfanın initStatei eski sayfanın disposedan önce çalışır, detachNavigation yeni callbacki siler', (WidgetTester tester) async {
+      final mockRepo = MockSolarRepository();
+      final fcmService = FcmService(repository: mockRepo);
+      // 1. Panel 1 ile render et
+      await tester.pumpWidget(
+        MaterialApp(
+          home: TestLifecyclePage(
+            key: const ValueKey('panel_1'),
+            panelId: 'panel_1',
+            fcmService: fcmService,
+            onPageReceived: (_) {},
+          ),
+        ),
+      );
+
+      // 2. Panel 2'ye geç (yeni ValueKey)
+      int? newNavigatedPage;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: TestLifecyclePage(
+            key: const ValueKey('panel_2'),
+            panelId: 'panel_2',
+            fcmService: fcmService,
+            onPageReceived: (page) => newNavigatedPage = page,
+          ),
+        ),
+      );
+
+      // 3. Bildirime tıklanır
+      fcmService.handleNotificationTap({'kategori': 'baglanti'});
+
+      // detachNavigation(callback) sayesinde eski sayfanın dispose'u yeni sayfanın callback'ini silmez
+      expect(newNavigatedPage, equals(4));
+    });
+
+    test('eski sayfanın detachNavigation(callback1) çağrısı aktif callback2yi silmez', () {
+      final mockRepo = MockSolarRepository();
+      final fcmService = FcmService(repository: mockRepo);
+      int callCount1 = 0;
+      int callCount2 = 0;
+      void cb1(int p) => callCount1++;
+      void cb2(int p) => callCount2++;
+
+      fcmService.attachNavigation(cb1);
+      // Yeni sayfa bağlandı
+      fcmService.attachNavigation(cb2);
+
+      // Eski sayfa dispose oldu ve cb1'i detach etti
+      fcmService.detachNavigation(cb1);
+
+      // cb2 hâlâ aktif olmalı
+      fcmService.handleNotificationTap({'kategori': 'baglanti'});
+      expect(callCount1, equals(0));
+      expect(callCount2, equals(1));
+    });
+
+    test('kendi callbackini sildikten sonra bildirim tıklaması pendingNavigationa düşer', () {
+      final mockRepo = MockSolarRepository();
+      final fcmService = FcmService(repository: mockRepo);
+      int callCount = 0;
+      void cb(int p) => callCount++;
+
+      fcmService.attachNavigation(cb);
+      fcmService.detachNavigation(cb);
+
+      fcmService.handleNotificationTap({'kategori': 'baglanti'});
+      expect(callCount, equals(0));
+      expect(fcmService.pendingNavigation, equals(const PendingNavigation(page: 4)));
+    });
+
+    test('aynı callback iki kez attach veya detach edilirse bir şey bozulmaz', () {
+      final mockRepo = MockSolarRepository();
+      final fcmService = FcmService(repository: mockRepo);
+      int callCount = 0;
+      void cb(int p) => callCount++;
+
+      fcmService.attachNavigation(cb);
+      fcmService.attachNavigation(cb); // İkinci attach
+
+      fcmService.handleNotificationTap({'kategori': 'baglanti'});
+      expect(callCount, equals(1));
+
+      fcmService.detachNavigation(cb);
+      fcmService.detachNavigation(cb); // İkinci detach
+
+      fcmService.handleNotificationTap({'kategori': 'baglanti'});
+      expect(callCount, equals(1)); // Artık çağrılmaz
       expect(fcmService.pendingNavigation, isNotNull);
     });
   });
