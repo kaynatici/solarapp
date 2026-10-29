@@ -1151,6 +1151,7 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
                     alignment: Alignment.center,
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.center,
+                      mainAxisSize: MainAxisSize.min,
                       children: [
                         if (isLoading) ...[
                           const SizedBox(
@@ -1166,12 +1167,16 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
                           const Icon(Icons.refresh_rounded, color: Colors.white, size: 20),
                           const SizedBox(width: 8),
                         ],
-                        const Text(
-                          'Yeniden Bağlan',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 15,
+                        const Flexible(
+                          child: Text(
+                            'Yeniden Bağlan',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 15,
+                            ),
                           ),
                         ),
                       ],
@@ -1578,8 +1583,10 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
                     fontWeight: FontWeight.w500,
                   ),
                 ),
-                const SizedBox(height: 6),
-                _buildPanelSelector(kPrimary, isDark),
+                if (widget.userPanels != null && widget.userPanels!.length > 1) ...[
+                  const SizedBox(height: 6),
+                  _buildPanelSelector(kPrimary, isDark),
+                ],
               ],
             ),
           ),
@@ -1594,51 +1601,41 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
   }
 
   Widget _buildPanelSelector(Color kPrimary, bool isDark) {
-    final bool hasMultiple = (widget.userPanels != null && widget.userPanels!.length > 1);
-
-    final panelWidget = Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF004D40).withValues(alpha: 0.3) : const Color(0xFFE0F2F1),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: kPrimary.withValues(alpha: 0.3),
-        ),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(Icons.solar_power_outlined, size: 14, color: kPrimary),
-          const SizedBox(width: 6),
-          Flexible(
-            child: Text(
-              _panel.ad,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: kPrimary,
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-          if (hasMultiple) ...[
-            const SizedBox(width: 4),
-            Icon(Icons.keyboard_arrow_down_rounded, size: 16, color: kPrimary),
-          ],
-        ],
-      ),
-    );
-
-    if (!hasMultiple) {
-      return panelWidget;
-    }
-
     return InkWell(
       key: const ValueKey('panel_selector_button'),
       onTap: _showPanelSelectionModal,
       borderRadius: BorderRadius.circular(12),
-      child: panelWidget,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        decoration: BoxDecoration(
+          color: isDark ? const Color(0xFF004D40).withValues(alpha: 0.3) : const Color(0xFFE0F2F1),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: kPrimary.withValues(alpha: 0.3),
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.solar_power_outlined, size: 14, color: kPrimary),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                _panel.ad,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: kPrimary,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            const SizedBox(width: 4),
+            Icon(Icons.keyboard_arrow_down_rounded, size: 16, color: kPrimary),
+          ],
+        ),
+      ),
     );
   }
 

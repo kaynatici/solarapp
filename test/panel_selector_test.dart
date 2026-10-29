@@ -83,7 +83,7 @@ void main() {
     eskiYol: false,
   );
 
-  testWidgets('Tek panel varken panel seçici butonu çıkmaz ama panel adı görünür', (WidgetTester tester) async {
+  testWidgets('Tek panel varken panel rozeti/satırı HİÇ çizilmez', (WidgetTester tester) async {
     tester.view.physicalSize = const Size(1200, 3000);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(() {
@@ -109,10 +109,55 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     await tester.pump(const Duration(seconds: 1));
 
-    // Aktif panel adı header'da görünür
-    expect(find.text('Çatı Güneş Paneli A'), findsOneWidget);
-    // Çoklu panel olmadığından tıklanabilir seçici butonu yoktur
+    // Tek panelde rozet veya panel adı header'da HİÇ çizilmez
+    expect(find.text('Çatı Güneş Paneli A'), findsNothing);
     expect(find.byKey(const ValueKey('panel_selector_button')), findsNothing);
+
+    // Timer temizliği
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('320 px genişlik ve 40 karakterlik panel adıyla header taşmaz (RenderFlex overflow yok)', (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(320, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final panelLong = Panel(
+      id: 'panel_long',
+      ad: '1234567890123456789012345678901234567890', // Tam 40 karakter
+      enlem: 39.9,
+      boylam: 32.8,
+      birimFiyat: 2.5,
+      olcumAraligiDk: 1,
+      uyeUidler: const ['user_1'],
+      olusturmaTarihi: DateTime(2026, 1, 1),
+      eskiYol: false,
+    );
+
+    final mockRepo = MockSolarRepository();
+    final mockFcm = MockFcmService(repository: mockRepo);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SolarDashboardPage(
+          repository: mockRepo,
+          fcmService: mockFcm,
+          panel: panelLong,
+          userPanels: [panelLong, panelB],
+        ),
+      ),
+    );
+
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(tester.takeException(), isNull);
+    expect(find.byKey(const ValueKey('panel_selector_button')), findsOneWidget);
 
     // Timer temizliği
     await tester.pumpWidget(const SizedBox());
