@@ -157,6 +157,46 @@ void main() {
     });
   });
 
+  group('FcmService Navigation Attach/Detach & Pending Navigation Tests (2d)', () {
+    test('Sayfa bağlanmamışken bildirim tıklanırsa pendingNavigation oluşturulur; bağlanınca tek seferlik tüketilir', () {
+      final mockRepo = MockSolarRepository();
+      final fcmService = FcmService(repository: mockRepo);
+
+      // Henüz sayfa bağlı değil
+      fcmService.handleNotificationTap({'kategori': 'baglanti', 'panelId': 'panel_42'});
+
+      expect(fcmService.pendingNavigation, equals(const PendingNavigation(page: 4, panelId: 'panel_42')));
+
+      // Sayfa bağlandığında callback çağrılır ve bekleyen yönlendirme temizlenir
+      int? navigatedPage;
+      fcmService.attachNavigation((page) => navigatedPage = page);
+
+      expect(navigatedPage, equals(4));
+      expect(fcmService.pendingNavigation, isNull);
+    });
+
+    test('detachNavigation sonrası tıklamalarda ölü callback çağrılmaz ve beklemeye alınır', () {
+      final mockRepo = MockSolarRepository();
+      int callCount = 0;
+      final fcmService = FcmService(
+        repository: mockRepo,
+        onNavigate: (_) => callCount++,
+      );
+
+      // Bağlıyken çalışır
+      fcmService.handleNotificationTap({'kategori': 'baglanti'});
+      expect(callCount, equals(1));
+
+      // Detach edilir
+      fcmService.detachNavigation();
+
+      // Detach sonrası ölü callback çağrılmaz
+      fcmService.handleNotificationTap({'kategori': 'baglanti'});
+      expect(callCount, equals(1));
+      expect(fcmService.pendingNavigation, isNotNull);
+    });
+  });
+
   group('NotificationService ID Üretimi Tests', () {
     test('Aynı başlık ve metinle messageId olmadan iki çağrı farklı id alır', () {
       final service = NotificationService();

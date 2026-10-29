@@ -141,10 +141,11 @@ void main() {
       expect(PanelRepository.parseCachedPanels('12345'), isEmpty);
     });
 
-    test('saveCachedPanels ve getCachedPanels SharedPreferences üzerinde doğru çalışır', () async {
+    test('saveCachedPanels ve getCachedPanels UID bazlı çalışır: A yazar, B okursa boş döner; çıkışta silinir', () async {
       final prefs = await SharedPreferences.getInstance();
 
-      expect(repo.getCachedPanels(prefs), isEmpty);
+      expect(repo.getCachedPanels(prefs, 'user_a'), isEmpty);
+      expect(repo.getCachedPanels(prefs, 'user_b'), isEmpty);
 
       const panel = Panel(
         id: 'legacy',
@@ -153,17 +154,26 @@ void main() {
         boylam: 36.0,
         birimFiyat: 2.8,
         olcumAraligiDk: 10,
-        uyeUidler: ['u1'],
+        uyeUidler: ['user_a'],
         eskiYol: true,
       );
 
-      await repo.saveCachedPanels(prefs, [panel]);
+      // A kullanıcısı kaydeder
+      await repo.saveCachedPanels(prefs, 'user_a', [panel]);
 
-      final cached = repo.getCachedPanels(prefs);
-      expect(cached.length, equals(1));
-      expect(cached.first.id, equals('legacy'));
-      expect(cached.first.ad, equals('Çatı'));
-      expect(cached.first.eskiYol, isTrue);
+      // A okuyabilir
+      final cachedA = repo.getCachedPanels(prefs, 'user_a');
+      expect(cachedA.length, equals(1));
+      expect(cachedA.first.id, equals('legacy'));
+      expect(cachedA.first.ad, equals('Çatı'));
+
+      // B okuduğunda boş döner (kullanıcı izolasyonu)
+      final cachedB = repo.getCachedPanels(prefs, 'user_b');
+      expect(cachedB, isEmpty);
+
+      // Çıkışta A'nın önbelleği silinir
+      await repo.clearCachedPanels(prefs, 'user_a');
+      expect(repo.getCachedPanels(prefs, 'user_a'), isEmpty);
     });
   });
 }

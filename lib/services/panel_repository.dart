@@ -14,7 +14,7 @@ class PanelRepository {
   FirebaseFirestore get _db => _firestore ?? FirebaseFirestore.instance;
 
   static const String kSelectedPanelKey = 'selected_panel_id';
-  static const String kCachedPanelsKey = 'cached_user_panels';
+  static String cachedPanelsKey(String uid) => 'cached_user_panels_$uid';
 
   /// Kullanıcının `uyeUidler` listesinde bulunduğu tüm panelleri çeker.
   Future<List<Panel>> fetchPanelsForUser(String uid) async {
@@ -89,13 +89,18 @@ class PanelRepository {
     }
   }
 
-  /// SharedPreferences'taki önbelleğe alınmış panel listesini döner.
-  List<Panel> getCachedPanels(SharedPreferences prefs) {
-    return parseCachedPanels(prefs.getString(kCachedPanelsKey));
+  /// SharedPreferences'taki kullanıcıya özel önbelleğe alınmış panel listesini döner.
+  List<Panel> getCachedPanels(SharedPreferences prefs, String uid) {
+    return parseCachedPanels(prefs.getString(cachedPanelsKey(uid)));
   }
 
-  /// Başarıyla çekilen panel listesini SharedPreferences'a önbelleğe yazar.
-  Future<void> saveCachedPanels(SharedPreferences prefs, List<Panel> panels) async {
-    await prefs.setString(kCachedPanelsKey, encodePanels(panels));
+  /// Başarıyla çekilen panel listesini SharedPreferences'a kullanıcıya özel anahtarla önbelleğe yazar.
+  Future<void> saveCachedPanels(SharedPreferences prefs, String uid, List<Panel> panels) async {
+    await prefs.setString(cachedPanelsKey(uid), encodePanels(panels));
+  }
+
+  /// Kullanıcı oturumu kapandığında önbelleği temizler (kullanıcılar arası sızıntı engellenir).
+  Future<void> clearCachedPanels(SharedPreferences prefs, String uid) async {
+    await prefs.remove(cachedPanelsKey(uid));
   }
 }

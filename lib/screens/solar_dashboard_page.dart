@@ -21,6 +21,7 @@ import '../models/report_constants.dart';
 import '../models/solar_data.dart';
 import '../services/live_series_service.dart';
 import '../services/panel_paths.dart';
+import '../services/panel_repository.dart';
 import '../services/solar_repository.dart';
 import '../services/report_service.dart';
 import '../services/export_service.dart';
@@ -43,6 +44,7 @@ class SolarDashboardPage extends StatefulWidget {
   final Panel? panel;
   final List<Panel>? userPanels;
   final void Function(Panel panel)? onPanelChanged;
+  final FcmService? fcmService;
 
   const SolarDashboardPage({
     super.key,
@@ -50,6 +52,7 @@ class SolarDashboardPage extends StatefulWidget {
     this.panel,
     this.userPanels,
     this.onPanelChanged,
+    this.fcmService,
   });
 
   @override
@@ -151,16 +154,26 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
     _loadAppVersion();
     _loadSettings();
     _initialLoad();
-    _fcmService = FcmService(
-      repository: _repository,
-      onNavigate: (page) {
+    if (widget.fcmService != null) {
+      _fcmService = widget.fcmService!;
+      _fcmService.attachNavigation((page) {
         if (!mounted) return;
         setState(() {
           selectedPage = page;
         });
-      },
-    );
-    _fcmService.setupFCM();
+      });
+    } else {
+      _fcmService = FcmService(
+        repository: _repository,
+        onNavigate: (page) {
+          if (!mounted) return;
+          setState(() {
+            selectedPage = page;
+          });
+        },
+      );
+      _fcmService.setupFCM();
+    }
     _connectivityTimer = Timer.periodic(const Duration(seconds: 10), (_) => _checkInternetConnection());
   }
 
@@ -215,7 +228,7 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
 
   Future<void> _logout() async {
     try {
-      // a) Tüm Firestore dinleyicilerini ve FCM aboneliklerini iptal et
+      // a) Tüm Firestore dinleyicilerini iptal et
       _saatlikSubscription?.cancel();
       _saatlikSubscription = null;
       _bildirimlerSubscription?.cancel();
@@ -223,9 +236,8 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
       _liveSeriesService.stopListening();
       _connectivityTimer?.cancel();
       _connectivityTimer = null;
-      _fcmService.cancelSubscriptions();
 
-      // b) Hâlâ oturum açıkken kullanicilar/{uid} belgesinden fcmToken alanını sil
+      // b) Hâlâ oturum açıkken kullanicilar/{uid} belgesinden fcmToken alanını sil ve panel önbelleğini temizle
       final user = FirebaseAuth.instance.currentUser;
       if (user != null) {
         try {
@@ -236,9 +248,13 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
         } catch (e) {
           debugPrint("FCM token silme hatası (yutuldu): $e");
         }
+
+        final prefs = await SharedPreferences.getInstance();
+        await PanelRepository().clearCachedPanels(prefs, user.uid);
       }
 
       // c) Topic aboneliğinden çık ve token'ı sil (web hariç)
+      _fcmService.cancelSubscriptions();
       await _fcmService.unsubscribeAndDeleteToken();
 
       // d) Oturumu kapat
@@ -296,7 +312,10 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
     _connectivityTimer?.cancel();
     _saatlikSubscription?.cancel();
     _bildirimlerSubscription?.cancel();
-    _fcmService.cancelSubscriptions();
+    _fcmService.detachNavigation();
+    if (widget.fcmService == null) {
+      _fcmService.cancelSubscriptions();
+    }
     super.dispose();
   }
 

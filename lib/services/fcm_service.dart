@@ -40,13 +40,37 @@ class NotificationDeduplicator {
   int get count => _processedIds.length;
 }
 
+/// Bildirim tıklandığında sayfa henüz bağlanmamışsa bekleyen yönlendirme modeli.
+class PendingNavigation {
+  final int page;
+  final String? panelId;
+
+  const PendingNavigation({required this.page, this.panelId});
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PendingNavigation &&
+          page == other.page &&
+          panelId == other.panelId;
+
+  @override
+  int get hashCode => Object.hash(page, panelId);
+}
+
 /// Firebase Cloud Messaging (FCM) ve yerel bildirim iş mantığını yöneten saf servis sınıfı.
 /// UI bağımlılığı (BuildContext, setState, ScaffoldMessenger vb.) içermez.
 class FcmService {
   final SolarRepository repository;
-  final void Function(int page) onNavigate;
+  void Function(int page)? _onNavigate;
+  PendingNavigation? _pendingNavigation;
   final NotificationDeduplicator deduplicator;
   final NotificationService _notificationService;
+
+  bool _isInitialized = false;
+  bool get isInitialized => _isInitialized;
+  PendingNavigation? get pendingNavigation => _pendingNavigation;
+  void Function(int page)? get onNavigate => _onNavigate;
 
   StreamSubscription<String?>? _selectNotificationSubscription;
   StreamSubscription<RemoteMessage>? _onMessageSubscription;
@@ -55,11 +79,28 @@ class FcmService {
 
   FcmService({
     required this.repository,
-    required this.onNavigate,
+    void Function(int page)? onNavigate,
     NotificationDeduplicator? deduplicator,
     NotificationService? notificationService,
-  })  : deduplicator = deduplicator ?? NotificationDeduplicator(),
+  })  : _onNavigate = onNavigate,
+        deduplicator = deduplicator ?? NotificationDeduplicator(),
         _notificationService = notificationService ?? NotificationService();
+
+  /// Sayfa widget'ı (`SolarDashboardPage`) başlatıldığında yönlendirme callback'ini bağlar.
+  /// Varsa bekleyen yönlendirmeyi tek seferlik tüketir.
+  void attachNavigation(void Function(int page) callback) {
+    _onNavigate = callback;
+    if (_pendingNavigation != null) {
+      final pending = _pendingNavigation!;
+      _pendingNavigation = null;
+      callback(pending.page);
+    }
+  }
+
+  /// Sayfa dispose olduğunda ölü state'e callback gitmemesi için çözülür.
+  void detachNavigation() {
+    _onNavigate = null;
+  }
 
   /// Bildirim kategorisine göre yönlendirilecek sekme/sayfa indeksini belirler:
   /// - 0: Anlık Sayfa
@@ -94,7 +135,10 @@ class FcmService {
   /// FCM kurulumunu ve dinleyicilerini başlatır.
   Future<void> setupFCM() async {
     if (kIsWeb) return;
+    if (_isInitialized) return;
+    _isInitialized = true;
     cancelSubscriptions();
+    _isInitialized = true;
 
     try {
       // NotificationService Singleton başlatılması
@@ -180,7 +224,12 @@ class FcmService {
   /// Bildirime tıklandığında ilgili sayfaya yönlendirir ve bildirimi okundu olarak işaretler.
   void handleNotificationTap(Map<String, dynamic> data) {
     final int hedefSayfa = pageForNotificationData(data);
-    onNavigate(hedefSayfa);
+    final String? panelId = data['panelId']?.toString();
+    if (_onNavigate != null) {
+      _onNavigate!(hedefSayfa);
+    } else {
+      _pendingNavigation = PendingNavigation(page: hedefSayfa, panelId: panelId);
+    }
 
     // Bildirimi Firestore'da okundu: true olarak güncelle
     final String? docId = data['docId'] ?? data['id'];
@@ -218,6 +267,7 @@ class FcmService {
     _onMessageOpenedAppSubscription = null;
     _onTokenRefreshSubscription?.cancel();
     _onTokenRefreshSubscription = null;
+    _isInitialized = false;
   }
 
   /// Çıkış sırasında topic aboneliğinden çıkar ve token'ı siler (web hariç).
