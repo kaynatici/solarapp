@@ -379,31 +379,31 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
     if (history.isNotEmpty) {
       final encoded = encodeCachedHistory(history);
       if (encoded != '[]') {
-        await prefs.setString('cached_history', encoded);
+        await prefs.setString(PanelCacheKeys.history(_panel.id), encoded);
       }
     }
     if (latestEnerjiKwh != null && latestEnerjiBucket != null) {
-      await prefs.setDouble('cached_enerji', latestEnerjiKwh!);
-      await prefs.setInt('cached_enerji_saat', latestEnerjiBucket!.millisecondsSinceEpoch);
+      await prefs.setDouble(PanelCacheKeys.enerji(_panel.id), latestEnerjiKwh!);
+      await prefs.setInt(PanelCacheKeys.enerjiSaat(_panel.id), latestEnerjiBucket!.millisecondsSinceEpoch);
     } else {
-      await prefs.remove('cached_enerji');
-      await prefs.remove('cached_enerji_saat');
+      await prefs.remove(PanelCacheKeys.enerji(_panel.id));
+      await prefs.remove(PanelCacheKeys.enerjiSaat(_panel.id));
     }
     if (historyIntervalData.isNotEmpty) {
       final jsonList = historyIntervalData.map((e) => e?.toJson()).toList();
-      await prefs.setString('cached_history_interval_${_formatDateOnly(selectedDate)}', jsonEncode(jsonList));
+      await prefs.setString(PanelCacheKeys.historyInterval(_panel.id, _formatDateOnly(selectedDate)), jsonEncode(jsonList));
     }
     if (_dbNotifications.isNotEmpty) {
-      // 'cached_notifications' → güncel anahtar
-      await prefs.setString('cached_notifications', jsonEncode(_dbNotifications));
+      await prefs.setString(PanelCacheKeys.notifications(_panel.id), jsonEncode(_dbNotifications));
     }
     _updateCacheSize();
   }
 
   Future<void> _loadDataFromCache() async {
     final prefs = await SharedPreferences.getInstance();
+    await migrateCacheToV2(prefs);
 
-    final cachedHistoryStr = prefs.getString('cached_history');
+    final cachedHistoryStr = prefs.getString(PanelCacheKeys.history(_panel.id));
     final parsedHistory = parseCachedHistory(cachedHistoryStr);
 
     if (mounted) {
@@ -416,8 +416,8 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
       });
     }
 
-    final cachedEnerji = prefs.getDouble('cached_enerji');
-    final cachedEnerjiSaat = prefs.getInt('cached_enerji_saat');
+    final cachedEnerji = prefs.getDouble(PanelCacheKeys.enerji(_panel.id));
+    final cachedEnerjiSaat = prefs.getInt(PanelCacheKeys.enerjiSaat(_panel.id));
     if (cachedEnerji != null && cachedEnerjiSaat != null && mounted) {
       final bucket = DateTime.fromMillisecondsSinceEpoch(cachedEnerjiSaat);
       setState(() {
@@ -431,7 +431,7 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
       });
     }
 
-    final cachedInterval = prefs.getString('cached_history_interval_${_formatDateOnly(selectedDate)}');
+    final cachedInterval = prefs.getString(PanelCacheKeys.historyInterval(_panel.id, _formatDateOnly(selectedDate)));
     if (cachedInterval != null && mounted) {
       try {
         final List decoded = jsonDecode(cachedInterval);
@@ -450,9 +450,7 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
       setState(() => isLoadingHistory = false);
     }
 
-    // Yeni anahtar önce denenir; bulunamazsa eski anahtar (geriye uyumluluk) denenir
-    final cachedNotifRaw = prefs.getString('cached_notifications')
-        ?? prefs.getString('cached_db_notifications');
+    final cachedNotifRaw = prefs.getString(PanelCacheKeys.notifications(_panel.id));
     if (cachedNotifRaw != null && mounted) {
       try {
         final List decoded = jsonDecode(cachedNotifRaw);
@@ -1214,23 +1212,7 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
 
   Future<void> _clearCache() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.remove('cached_history');
-    await prefs.remove('cached_enerji');
-    await prefs.remove('cached_enerji_saat');
-    
-    // Dinamik tarihli tüm interval cache'lerini bul ve sil
-    final allKeys = prefs.getKeys();
-    for (String key in allKeys) {
-      if (key.startsWith('cached_history_interval_')) {
-        await prefs.remove(key);
-      }
-    }
-
-    // Bildirim cache'ini temizle (güncel ve eski anahtar)
-    await prefs.remove('cached_notifications');
-    await prefs.remove('cached_db_notifications');
-
-    await prefs.remove('last_sync_time');
+    await clearAllCachedData(prefs);
     setState(() {
       history = [];
       historyIntervalData = [];

@@ -214,4 +214,121 @@ void main() {
       expect(prefs.getString('cached_db_notifications'), isNull);
     });
   });
+
+  group('Cache Migration & Multi-Panel Cache Tests (2c)', () {
+    test('Eski anahtarlar -> legacy anahtarlara doğru taşınır', () async {
+      SharedPreferences.setMockInitialValues({
+        'cached_history': '[{"zaman_damgasi": 1718451045000, "ortam_sicaklik": 25.0}]',
+        'cached_enerji': 14.8,
+        'cached_enerji_saat': 1718450400000,
+        'cached_notifications': '[{"id": "n1", "baslik": "Uyarı"}]',
+        'cached_db_notifications': '[{"id": "n_old"}]',
+        'last_sync_time': '2026-06-15 14:30',
+        'cached_history_interval_15.06.2026': '[{"zaman_damgasi": 1718451045000}]',
+        'chartConfigs': '[{"xParameter": "Zaman"}]',
+        'isDarkMode': true,
+        'notifyPowerDrop': false,
+      });
+
+      final prefs = await SharedPreferences.getInstance();
+      await migrateCacheToV2(prefs);
+
+      // Legacy önekli anahtarlara taşınmış olmalı
+      expect(prefs.getString('cached_legacy_history'), equals('[{"zaman_damgasi": 1718451045000, "ortam_sicaklik": 25.0}]'));
+      expect(prefs.getDouble('cached_legacy_enerji'), equals(14.8));
+      expect(prefs.getInt('cached_legacy_enerji_saat'), equals(1718450400000));
+      expect(prefs.getString('cached_legacy_notifications'), equals('[{"id": "n1", "baslik": "Uyarı"}]'));
+      expect(prefs.getString('cached_legacy_last_sync_time'), equals('2026-06-15 14:30'));
+      expect(prefs.getString('cached_legacy_history_interval_15.06.2026'), equals('[{"zaman_damgasi": 1718451045000}]'));
+      expect(prefs.getBool('cache_migrated_v2'), isTrue);
+
+      // Eski anahtarlar silinmiş olmalı
+      expect(prefs.containsKey('cached_history'), isFalse);
+      expect(prefs.containsKey('cached_enerji'), isFalse);
+      expect(prefs.containsKey('cached_enerji_saat'), isFalse);
+      expect(prefs.containsKey('cached_notifications'), isFalse);
+      expect(prefs.containsKey('cached_db_notifications'), isFalse);
+      expect(prefs.containsKey('last_sync_time'), isFalse);
+      expect(prefs.containsKey('cached_history_interval_15.06.2026'), isFalse);
+
+      // Ayarlar ve tema korunmalı
+      expect(prefs.getString('chartConfigs'), equals('[{"xParameter": "Zaman"}]'));
+      expect(prefs.getBool('isDarkMode'), isTrue);
+      expect(prefs.getBool('notifyPowerDrop'), isFalse);
+    });
+
+    test('İkinci çalıştırma değişiklik yapmaz (idempotent)', () async {
+      SharedPreferences.setMockInitialValues({
+        'cached_legacy_history': '[{"zaman_damgasi": 1718451045000}]',
+        'cache_migrated_v2': true,
+      });
+
+      final prefs = await SharedPreferences.getInstance();
+      await migrateCacheToV2(prefs);
+
+      expect(prefs.getString('cached_legacy_history'), equals('[{"zaman_damgasi": 1718451045000}]'));
+      expect(prefs.getBool('cache_migrated_v2'), isTrue);
+    });
+
+    test('Boş SharedPreferences üzerinde migration güvenle tamamlanır ve bayrağı ayarlar', () async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+
+      await migrateCacheToV2(prefs);
+
+      expect(prefs.getBool('cache_migrated_v2'), isTrue);
+      expect(prefs.getString('cached_legacy_history'), isNull);
+    });
+
+    test('İki panelin önbelleği birbirine karışmaz', () async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+
+      await prefs.setString(PanelCacheKeys.history('panel_a'), '[{"id": "a"}]');
+      await prefs.setString(PanelCacheKeys.history('panel_b'), '[{"id": "b"}]');
+      await prefs.setDouble(PanelCacheKeys.enerji('panel_a'), 10.5);
+      await prefs.setDouble(PanelCacheKeys.enerji('panel_b'), 20.5);
+
+      expect(prefs.getString(PanelCacheKeys.history('panel_a')), equals('[{"id": "a"}]'));
+      expect(prefs.getString(PanelCacheKeys.history('panel_b')), equals('[{"id": "b"}]'));
+      expect(prefs.getDouble(PanelCacheKeys.enerji('panel_a')), equals(10.5));
+      expect(prefs.getDouble(PanelCacheKeys.enerji('panel_b')), equals(20.5));
+    });
+
+    test('clearAllCachedData: cached_ ile başlayan tüm anahtarları ve last_sync_time siler; chartConfigs, tema ve notify* dokunulmaz', () async {
+      SharedPreferences.setMockInitialValues({
+        'cached_legacy_history': '[...]',
+        'cached_panel_b_history': '[...]',
+        'cached_legacy_enerji': 15.0,
+        'cached_legacy_notifications': '[...]',
+        'cached_legacy_history_interval_01.01.2026': '[...]',
+        'last_sync_time': '2026-01-01',
+        'cache_migrated_v2': true,
+        'chartConfigs': 'charts_json',
+        'historyChartConfigs': 'history_charts_json',
+        'isDarkMode': true,
+        'notifyPowerDrop': true,
+        'notifyPanelKritik': false,
+      });
+
+      final prefs = await SharedPreferences.getInstance();
+      await clearAllCachedData(prefs);
+
+      // cached_ ile başlayanlar ve last_sync_time silindi
+      expect(prefs.containsKey('cached_legacy_history'), isFalse);
+      expect(prefs.containsKey('cached_panel_b_history'), isFalse);
+      expect(prefs.containsKey('cached_legacy_enerji'), isFalse);
+      expect(prefs.containsKey('cached_legacy_notifications'), isFalse);
+      expect(prefs.containsKey('cached_legacy_history_interval_01.01.2026'), isFalse);
+      expect(prefs.containsKey('last_sync_time'), isFalse);
+
+      // Korunması gereken ayarlar
+      expect(prefs.getBool('cache_migrated_v2'), isTrue);
+      expect(prefs.getString('chartConfigs'), equals('charts_json'));
+      expect(prefs.getString('historyChartConfigs'), equals('history_charts_json'));
+      expect(prefs.getBool('isDarkMode'), isTrue);
+      expect(prefs.getBool('notifyPowerDrop'), isTrue);
+      expect(prefs.getBool('notifyPanelKritik'), isFalse);
+    });
+  });
 }
