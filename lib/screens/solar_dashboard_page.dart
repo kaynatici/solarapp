@@ -30,6 +30,7 @@ import 'dashboard/charts_tab.dart';
 import 'dashboard/live_tab.dart';
 import '../utils/cache_parser.dart';
 import '../utils/chart_utils.dart';
+import '../utils/energy_resolver.dart';
 import '../widgets/fade_slide.dart';
 import '../widgets/pulsing_ring_icon.dart';
 import '../widgets/scale_button.dart';
@@ -83,9 +84,12 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
 
   // Enerji verisi (saatlik)
   // Firebase'de 'sensorVerisi/olcumler/saatlik' koleksiyonunda
-  // 'enerji_kwh' alanı varsa oradan okunur;
-  // yoksa anlık güçten tahmini hesaplanır (kolay değiştirilebilir).
+  // 'enerji_kwh' alanı varsa ve geçerli saatle eşleşiyorsa oradan okunur;
+  // yoksa veya saat uyuşmuyorsa anlık verilerden tahmini hesaplanır.
   double? latestEnerjiKwh;
+  DateTime? latestEnerjiBucket;
+  double? _lastDocEnerji;
+  DateTime? _lastDocBucket;
 
   // Grafik Sayfası Yapılandırması (Anlık veriler)
   List<ChartConfig> chartConfigs = [];
@@ -163,8 +167,17 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
     final bufferItems = _liveSeriesService.series;
     if (bufferItems.isNotEmpty) {
       final loadedData = ChartUtils.groupAndAverageBlocks(bufferItems, maxBlocks: kDailyBlocksCount);
+      final now = DateTime.now();
+      final energy = resolveHourlyEnergy(
+        docValue: _lastDocEnerji,
+        docBucket: _lastDocBucket,
+        history: loadedData,
+        now: now,
+      );
       setState(() {
         history = loadedData;
+        latestEnerjiKwh = energy;
+        latestEnerjiBucket = energy != null ? hourBucketOf(now) : null;
         isLoading = false;
         isOffline = !_liveSeriesService.isConnected;
         errorMessage = null;
@@ -353,8 +366,12 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
         await prefs.setString('cached_history', encoded);
       }
     }
-    if (latestEnerjiKwh != null) {
+    if (latestEnerjiKwh != null && latestEnerjiBucket != null) {
       await prefs.setDouble('cached_enerji', latestEnerjiKwh!);
+      await prefs.setInt('cached_enerji_saat', latestEnerjiBucket!.millisecondsSinceEpoch);
+    } else {
+      await prefs.remove('cached_enerji');
+      await prefs.remove('cached_enerji_saat');
     }
     if (historyIntervalData.isNotEmpty) {
       final jsonList = historyIntervalData.map((e) => e?.toJson()).toList();
@@ -384,8 +401,18 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
     }
 
     final cachedEnerji = prefs.getDouble('cached_enerji');
-    if (cachedEnerji != null && mounted) {
-      setState(() => latestEnerjiKwh = cachedEnerji);
+    final cachedEnerjiSaat = prefs.getInt('cached_enerji_saat');
+    if (cachedEnerji != null && cachedEnerjiSaat != null && mounted) {
+      final bucket = DateTime.fromMillisecondsSinceEpoch(cachedEnerjiSaat);
+      setState(() {
+        latestEnerjiKwh = cachedEnerji;
+        latestEnerjiBucket = bucket;
+      });
+    } else if (mounted) {
+      setState(() {
+        latestEnerjiKwh = null;
+        latestEnerjiBucket = null;
+      });
     }
 
     final cachedInterval = prefs.getString('cached_history_interval_${_formatDateOnly(selectedDate)}');
@@ -568,57 +595,52 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
           setState(() => isOffline = false);
         }
         if (snapshot.docs.isEmpty) {
-          // Firebase'de saatlik kayıt yok → tahmini güçten hesapla
+          _lastDocEnerji = null;
+          _lastDocBucket = null;
           _hesaplaEnerjidenGuc();
           return;
         }
         final doc = snapshot.docs.first.data();
-        final rawEnerji = doc['enerji_kwh'];
-        if (rawEnerji != null) {
-          setState(() => latestEnerjiKwh = (rawEnerji as num).toDouble());
-          _saveDataToCache();
-        } else {
-          _hesaplaEnerjidenGuc();
-        }
+        final rawEnerji = doc['enerji_kwh'] != null ? (doc['enerji_kwh'] as num).toDouble() : null;
+        final docTime = parseZdToDateTime(doc['zaman_damgasi']);
+        final docBucket = docTime != null ? hourBucketOf(docTime) : null;
+
+        _lastDocEnerji = rawEnerji;
+        _lastDocBucket = docBucket;
+
+        final now = DateTime.now();
+        final energy = resolveHourlyEnergy(
+          docValue: rawEnerji,
+          docBucket: docBucket,
+          history: history,
+          now: now,
+        );
+
+        setState(() {
+          latestEnerjiKwh = energy;
+          latestEnerjiBucket = energy != null ? hourBucketOf(now) : null;
+        });
+        _saveDataToCache();
       }, onError: (_) => _hesaplaEnerjidenGuc());
     } catch (_) {
       _hesaplaEnerjidenGuc();
     }
   }
 
-  /// Neden Var? (Yedek Enerji Hesaplama Açıklaması):
-  /// Canlı sistemde saatlik kümülatif enerji üretimi normal şartlarda Firestore'daki 'saatlik'
-  /// koleksiyonunda saklanır. Ancak şu durumlarda bu veriye ulaşılamaz:
-  ///   1. Donanım (ESP32 / sensör) yalnızca dakikalık veri gönderip 'saatlik' özet koleksiyonunu henüz doldurmadıysa,
-  ///   2. Canlı veritabanındaki saatlik dokümanda 'enerji_kwh' anahtarı null/eksik geliyorsa,
-  ///   3. 'saatlik' koleksiyonuna erişimde geçici bir ağ veya yetki hatası oluştuysa.
-  ///
-  /// Bu fonksiyon, arayüzde enerji metrik kartının boş/0 kalmasını önleyen matematiksel bir yedektir (fallback):
-  /// Bellekteki son ölçümlerden (`history`) içinde bulunulan saatin kMeasurementIntervalMinutes (10 dk) kayıtlarını filtreler.
-  /// Blok tabanlı SolarRepository.calculateSummaryEnergy kullanarak ölçüm sıklığına göre
-  /// formülüyle kümülatif integrali hesaplar ve kWh'a çevirerek ekrana yansıtır.
   void _hesaplaEnerjidenGuc() {
-    if (history.isNotEmpty && mounted) {
-      final now = DateTime.now();
-      // Mevcut saat içindeki verileri bul
-      final currentHourData = history.where((d) => 
-        d != null && 
-        d.time.year == now.year && 
-        d.time.month == now.month && 
-        d.time.day == now.day && 
-        d.time.hour == now.hour
-      ).toList();
-
-      if (currentHourData.isNotEmpty) {
-        // Blok tabanlı SolarRepository.calculateSummaryEnergy ile frekans-bağımsız hesapla
-        final summary = SolarRepository.calculateSummaryEnergy(
-          currentHourData.map((d) => d!.toJson()),
-        );
-        setState(() {
-          latestEnerjiKwh = summary['totalEnergy'] ?? 0.0;
-        });
-      }
-    }
+    if (!mounted) return;
+    final now = DateTime.now();
+    final energy = resolveHourlyEnergy(
+      docValue: _lastDocEnerji,
+      docBucket: _lastDocBucket,
+      history: history,
+      now: now,
+    );
+    setState(() {
+      latestEnerjiKwh = energy;
+      latestEnerjiBucket = energy != null ? hourBucketOf(now) : null;
+    });
+    _saveDataToCache();
   }
 
   /// Firestore `bildirimler` koleksiyonunu dinler.
@@ -1182,6 +1204,7 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove('cached_history');
     await prefs.remove('cached_enerji');
+    await prefs.remove('cached_enerji_saat');
     
     // Dinamik tarihli tüm interval cache'lerini bul ve sil
     final allKeys = prefs.getKeys();
@@ -1199,6 +1222,10 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
     setState(() {
       history = [];
       historyIntervalData = [];
+      latestEnerjiKwh = null;
+      latestEnerjiBucket = null;
+      _lastDocEnerji = null;
+      _lastDocBucket = null;
       _dbNotifications = [];
       _dismissedNotificationIds.clear();
     });
