@@ -16,9 +16,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../main.dart' show themeNotifier;
 import '../models/chart_config.dart';
+import '../models/panel.dart';
 import '../models/report_constants.dart';
 import '../models/solar_data.dart';
 import '../services/live_series_service.dart';
+import '../services/panel_paths.dart';
 import '../services/solar_repository.dart';
 import '../services/report_service.dart';
 import '../services/export_service.dart';
@@ -38,7 +40,17 @@ import '../widgets/scale_button.dart';
 
 class SolarDashboardPage extends StatefulWidget {
   final SolarRepository? repository;
-  const SolarDashboardPage({super.key, this.repository});
+  final Panel? panel;
+  final List<Panel>? userPanels;
+  final void Function(Panel panel)? onPanelChanged;
+
+  const SolarDashboardPage({
+    super.key,
+    this.repository,
+    this.panel,
+    this.userPanels,
+    this.onPanelChanged,
+  });
 
   @override
   State<SolarDashboardPage> createState() => _SolarDashboardPageState();
@@ -121,6 +133,8 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
 
   late final FcmService _fcmService;
 
+  late final Panel _panel;
+  late final PanelPaths _panelPaths;
   late final SolarRepository _repository;
   late final LiveSeriesService _liveSeriesService;
   String _appVersion = 'v1.0.0';
@@ -128,8 +142,10 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
   @override
   void initState() {
     super.initState();
-    _repository = widget.repository ?? SolarRepository();
-    _liveSeriesService = LiveSeriesService(repository: _repository);
+    _panel = widget.panel ?? SolarRepository.defaultLegacyPanel;
+    _panelPaths = PanelPaths(_panel);
+    _repository = widget.repository ?? SolarRepository(paths: _panelPaths);
+    _liveSeriesService = LiveSeriesService(repository: _repository, paths: _panelPaths);
     _liveSeriesService.addListener(_onLiveSeriesUpdated);
     _liveSeriesService.initialize(initialWindow: const Duration(hours: 24));
     _loadAppVersion();
@@ -581,10 +597,8 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
   void _setupEnerjiListener() {
     _saatlikSubscription?.cancel();
     try {
-      _saatlikSubscription = FirebaseFirestore.instance
-          .collection('sensorVerisi')
-          .doc('olcumler')
-          .collection('saatlik') // <-- Saatlik enerji koleksiyonu
+      _saatlikSubscription = _panelPaths
+          .saatlikRef(FirebaseFirestore.instance)
           .orderBy('zaman_damgasi', descending: true)
           .limit(1)
           .snapshots()
@@ -656,8 +670,8 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
   void _setupBildirimlerListener() {
     _bildirimlerSubscription?.cancel();
     try {
-      _bildirimlerSubscription = FirebaseFirestore.instance
-          .collection('bildirimler')
+      _bildirimlerSubscription = _panelPaths
+          .bildirimlerRef(FirebaseFirestore.instance)
           .where('okundu', isEqualTo: false)   // Sadece okunmamış bildirimleri al
           .orderBy('zaman_damgasi', descending: true)
           .limit(50)
@@ -705,10 +719,8 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
       if (_repository.dbUsesIntTimestamp == null) await _repository.detectTimestampType();
       if (!mounted) return;
 
-      final snapshot = await FirebaseFirestore.instance
-          .collection('sensorVerisi')
-          .doc('olcumler')
-          .collection('dakikalik')
+      final snapshot = await _panelPaths
+          .dakikalikRef(FirebaseFirestore.instance)
           .where('zaman_damgasi', isGreaterThanOrEqualTo: _repository.getZdQueryValue(startOfDay))
           .where('zaman_damgasi', isLessThanOrEqualTo: _repository.getZdQueryValue(endOfDay))
           .orderBy('zaman_damgasi')
@@ -1400,8 +1412,8 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
                 setState(() {
                   _dismissedNotificationIds.add(id);
                 });
-                FirebaseFirestore.instance
-                    .collection('bildirimler')
+                _panelPaths
+                    .bildirimlerRef(FirebaseFirestore.instance)
                     .doc(id)
                     .update({'okundu': true})
                     .catchError((e) {
@@ -1759,10 +1771,8 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
       // Tip henüz tespit edilmemişse önce tespit et.
       if (_repository.dbUsesIntTimestamp == null) await _repository.detectTimestampType();
 
-      final snapshot = await FirebaseFirestore.instance
-          .collection('sensorVerisi')
-          .doc('olcumler')
-          .collection('dakikalik')
+      final snapshot = await _panelPaths
+          .dakikalikRef(FirebaseFirestore.instance)
           .where('zaman_damgasi', isGreaterThanOrEqualTo: _repository.getZdQueryValue(start))
           .where('zaman_damgasi', isLessThanOrEqualTo: _repository.getZdQueryValue(end))
           .orderBy('zaman_damgasi')

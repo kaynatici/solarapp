@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:solar_app/models/report_constants.dart';
 import 'package:solar_app/models/solar_data.dart';
 import 'package:solar_app/services/live_series_service.dart';
+import 'package:solar_app/services/panel_paths.dart';
 import 'package:solar_app/services/solar_repository.dart';
 
 class FakeSolarRepository implements SolarRepository {
@@ -27,6 +28,9 @@ class FakeSolarRepository implements SolarRepository {
     }
     return Timestamp.fromDate(dt);
   }
+
+  @override
+  PanelPaths get paths => const PanelPaths(SolarRepository.defaultLegacyPanel);
 
   @override
   Future<void> detectTimestampType() async {}

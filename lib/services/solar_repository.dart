@@ -1,16 +1,40 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
+import '../models/panel.dart';
 import '../models/report_constants.dart';
 import '../models/solar_data.dart';
+import 'panel_paths.dart';
 
 /// Solar ölçüm verilerine erişim ve kümülatif enerji hesaplama servisi.
 /// NOT: Firestore'daki alt koleksiyon adı 'dakikalik' olsa da, fiziksel donanım
 /// ham veriyi 10 dakikada bir (kMeasurementIntervalMinutes) yazar.
 class SolarRepository {
-  final FirebaseFirestore _firestore;
+  final FirebaseFirestore? _customFirestore;
+  final PanelPaths paths;
 
-  SolarRepository({FirebaseFirestore? firestore})
-      : _firestore = firestore ?? FirebaseFirestore.instance;
+  FirebaseFirestore get _firestore =>
+      _customFirestore ?? FirebaseFirestore.instance;
+
+  static const Panel defaultLegacyPanel = Panel(
+    id: Panel.legacyId,
+    ad: 'Legacy',
+    enlem: 0,
+    boylam: 0,
+    birimFiyat: kBirimFiyat,
+    olcumAraligiDk: kMeasurementIntervalMinutes,
+    uyeUidler: [],
+    eskiYol: true,
+  );
+
+  SolarRepository({
+    FirebaseFirestore? firestore,
+    PanelPaths? paths,
+    Panel? panel,
+  })  : _customFirestore = firestore,
+        paths = paths ??
+            (panel != null
+                ? PanelPaths(panel)
+                : const PanelPaths(defaultLegacyPanel));
 
   bool? dbUsesIntTimestamp;
   bool dbUsesSecondsTimestamp = false;
@@ -19,10 +43,8 @@ class SolarRepository {
   /// tipini tespit eder (Timestamp, int milisaniye veya int saniye).
   Future<void> detectTimestampType() async {
     try {
-      final sample = await _firestore
-          .collection('sensorVerisi')
-          .doc('olcumler')
-          .collection('dakikalik')
+      final sample = await paths
+          .dakikalikRef(_firestore)
           .limit(1)
           .get();
       if (sample.docs.isEmpty) return;
@@ -51,18 +73,16 @@ class SolarRepository {
   }
 
   Stream<QuerySnapshot<Map<String, dynamic>>> getHourlyStream({int limit = 24}) {
-    return _firestore
-        .collection('sensorVerisi')
-        .doc('olcumler')
-        .collection('saatlik')
+    return paths
+        .saatlikRef(_firestore)
         .orderBy('zaman_damgasi', descending: true)
         .limit(limit)
         .snapshots();
   }
 
   Stream<QuerySnapshot<Map<String, dynamic>>> getNotificationsStream({int limit = 50}) {
-    return _firestore
-        .collection('bildirimler')
+    return paths
+        .bildirimlerRef(_firestore)
         .where('okundu', isEqualTo: false)
         .orderBy('zaman_damgasi', descending: true)
         .limit(limit)
@@ -72,7 +92,7 @@ class SolarRepository {
   Future<void> markNotificationAsRead(String docId) async {
     if (docId.isEmpty) return;
     try {
-      await _firestore.collection('bildirimler').doc(docId).update({'okundu': true});
+      await paths.bildirimlerRef(_firestore).doc(docId).update({'okundu': true});
     } catch (_) {}
   }
 
@@ -88,10 +108,8 @@ class SolarRepository {
     required dynamic sinceZd,
     int limit = kDailyLimitCount,
   }) {
-    return _firestore
-        .collection('sensorVerisi')
-        .doc('olcumler')
-        .collection('dakikalik')
+    return paths
+        .dakikalikRef(_firestore)
         .where('zaman_damgasi', isGreaterThanOrEqualTo: sinceZd)
         .orderBy('zaman_damgasi', descending: false)
         .limit(limit)
@@ -102,10 +120,8 @@ class SolarRepository {
     required dynamic sinceZd,
     int limit = kDailyLimitCount,
   }) {
-    return _firestore
-        .collection('sensorVerisi')
-        .doc('olcumler')
-        .collection('dakikalik')
+    return paths
+        .dakikalikRef(_firestore)
         .where('zaman_damgasi', isGreaterThanOrEqualTo: sinceZd)
         .orderBy('zaman_damgasi', descending: false)
         .limit(limit)
@@ -116,10 +132,8 @@ class SolarRepository {
     required dynamic startZd,
     required dynamic endZd,
   }) {
-    return _firestore
-        .collection('sensorVerisi')
-        .doc('olcumler')
-        .collection('dakikalik')
+    return paths
+        .dakikalikRef(_firestore)
         .where('zaman_damgasi', isGreaterThanOrEqualTo: startZd)
         .where('zaman_damgasi', isLessThanOrEqualTo: endZd)
         .orderBy('zaman_damgasi', descending: false)

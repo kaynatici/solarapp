@@ -2,7 +2,9 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:solar_app/models/panel.dart';
 import 'package:solar_app/models/solar_data.dart';
+import 'package:solar_app/services/panel_paths.dart';
 import 'package:solar_app/services/solar_repository.dart';
 
 void main() {
@@ -285,6 +287,49 @@ void main() {
 
       expect(parsedCount, equals(expectedCount));
       expect(skippedCount, equals(0));
+    });
+  });
+
+  group('SolarRepository PanelPaths Tests', () {
+    test('Varsayılan SolarRepository legacy paneli yollarını kullanır', () {
+      final repo = SolarRepository();
+      expect(repo.paths.dakikalikPath, equals('sensorVerisi/olcumler/dakikalik'));
+      expect(repo.paths.saatlikPath, equals('sensorVerisi/olcumler/saatlik'));
+      expect(repo.paths.bildirimlerPath, equals('bildirimler'));
+    });
+
+    test('Panel parametresi verildiğinde ilgili panel yollarını kullanır', () {
+      const customPanel = Panel(
+        id: 'panel_custom_99',
+        ad: 'Özel Panel',
+        enlem: 38.0,
+        boylam: 35.0,
+        birimFiyat: 3.1,
+        olcumAraligiDk: 10,
+        uyeUidler: [],
+        eskiYol: false,
+      );
+
+      final repo = SolarRepository(panel: customPanel);
+      expect(repo.paths.dakikalikPath, equals('paneller/panel_custom_99/dakikalik'));
+      expect(repo.paths.saatlikPath, equals('paneller/panel_custom_99/saatlik'));
+      expect(repo.paths.bildirimlerPath, equals('paneller/panel_custom_99/bildirimler'));
+    });
+
+    test('PanelPaths doğrudan enjekte edildiğinde o paths kullanılır', () {
+      const p = Panel(
+        id: 'p_direct',
+        ad: 'Doğrudan',
+        enlem: 0,
+        boylam: 0,
+        birimFiyat: 0,
+        olcumAraligiDk: 10,
+        uyeUidler: [],
+        eskiYol: false,
+      );
+      final paths = PanelPaths(p);
+      final repo = SolarRepository(paths: paths);
+      expect(repo.paths, equals(paths));
     });
   });
 }

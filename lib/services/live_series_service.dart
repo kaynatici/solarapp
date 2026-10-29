@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
+import '../models/panel.dart';
 import '../models/report_constants.dart';
 import '../models/solar_data.dart';
+import 'panel_paths.dart';
 import 'solar_repository.dart';
 
 /// Ham solar verileri zaman sırasına göre bellekte tutan,
@@ -112,11 +114,13 @@ class SolarSeriesBuffer {
 class LiveSeriesService extends ChangeNotifier {
   final FirebaseFirestore? _customFirestore;
   final SolarRepository? _customRepository;
+  final PanelPaths? _customPaths;
   final SolarSeriesBuffer _buffer;
   final DateTime Function() _now;
 
   late final FirebaseFirestore _firestore = _customFirestore ?? FirebaseFirestore.instance;
-  late final SolarRepository _repository = _customRepository ?? SolarRepository();
+  late final SolarRepository _repository = _customRepository ?? SolarRepository(paths: _customPaths);
+  late final PanelPaths paths = _customPaths ?? _customRepository?.paths ?? const PanelPaths(SolarRepository.defaultLegacyPanel);
 
   SolarRepository get repository => _repository;
 
@@ -137,10 +141,13 @@ class LiveSeriesService extends ChangeNotifier {
   LiveSeriesService({
     FirebaseFirestore? firestore,
     SolarRepository? repository,
+    PanelPaths? paths,
+    Panel? panel,
     SolarSeriesBuffer? buffer,
     DateTime Function()? now,
   })  : _customFirestore = firestore,
         _customRepository = repository,
+        _customPaths = paths ?? (panel != null ? PanelPaths(panel) : null),
         _buffer = buffer ?? SolarSeriesBuffer(),
         _now = now ?? DateTime.now;
 
@@ -181,10 +188,8 @@ class LiveSeriesService extends ChangeNotifier {
       _oldestLoadedTime = cutoff;
 
       // Maliyet Kontrolü: Yalnızca seçili pencere kadar tek seferlik geçmiş çekilir
-      final snapshot = await _firestore
-          .collection('sensorVerisi')
-          .doc('olcumler')
-          .collection('dakikalik')
+      final snapshot = await paths
+          .dakikalikRef(_firestore)
           .where('zaman_damgasi', isGreaterThanOrEqualTo: _repository.getZdQueryValue(cutoff))
           .orderBy('zaman_damgasi', descending: false)
           .get();
@@ -230,10 +235,8 @@ class LiveSeriesService extends ChangeNotifier {
   void _startLiveSubscription() {
     _liveSubscription?.cancel();
     try {
-      _liveSubscription = _firestore
-          .collection('sensorVerisi')
-          .doc('olcumler')
-          .collection('dakikalik')
+      _liveSubscription = paths
+          .dakikalikRef(_firestore)
           .orderBy('zaman_damgasi', descending: true)
           .limit(1)
           .snapshots()
@@ -307,10 +310,8 @@ class LiveSeriesService extends ChangeNotifier {
 
       try {
         // [newCutoff, currentOldest) aralığındaki ek geçmiş çekilir
-        final snapshot = await _firestore
-            .collection('sensorVerisi')
-            .doc('olcumler')
-            .collection('dakikalik')
+        final snapshot = await paths
+            .dakikalikRef(_firestore)
             .where('zaman_damgasi', isGreaterThanOrEqualTo: _repository.getZdQueryValue(newCutoff))
             .where('zaman_damgasi', isLessThan: _repository.getZdQueryValue(currentOldest))
             .orderBy('zaman_damgasi', descending: false)

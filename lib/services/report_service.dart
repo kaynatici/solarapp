@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../models/report_constants.dart';
+import 'panel_paths.dart';
 import 'solar_repository.dart';
 
 /// Rapor tarih aralığı modeli
@@ -97,13 +98,15 @@ class ReportService {
   static Future<ReportFetchResult> fetchReportData({
     FirebaseFirestore? firestore,
     SolarRepository? repository,
+    PanelPaths? paths,
     required DateTime start,
     required DateTime end,
     int pageSize = 500,
     int maxRecords = kMaxReportRecords,
   }) async {
     final db = firestore ?? FirebaseFirestore.instance;
-    final repo = repository ?? SolarRepository();
+    final repo = repository ?? SolarRepository(paths: paths);
+    final effectivePaths = paths ?? repo.paths;
 
     if (repo.dbUsesIntTimestamp == null) {
       await repo.detectTimestampType();
@@ -114,10 +117,8 @@ class ReportService {
     bool limitReached = false;
 
     while (true) {
-      Query<Map<String, dynamic>> query = db
-          .collection('sensorVerisi')
-          .doc('olcumler')
-          .collection('dakikalik')
+      Query<Map<String, dynamic>> query = effectivePaths
+          .dakikalikRef(db)
           .where('zaman_damgasi', isGreaterThanOrEqualTo: repo.getZdQueryValue(start))
           .where('zaman_damgasi', isLessThanOrEqualTo: repo.getZdQueryValue(end))
           .orderBy('zaman_damgasi')
