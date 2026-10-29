@@ -67,8 +67,11 @@ class FcmService {
   PendingNavigation? _pendingNavigation;
   final NotificationDeduplicator deduplicator;
   final NotificationService _notificationService;
+  final Future<void> Function()? _setupHandler;
 
   bool _isInitialized = false;
+  Future<void>? _ongoingSetup;
+
   bool get isInitialized => _isInitialized;
   PendingNavigation? get pendingNavigation => _pendingNavigation;
   void Function(int page)? get onNavigate => _onNavigate;
@@ -83,9 +86,11 @@ class FcmService {
     void Function(int page)? onNavigate,
     NotificationDeduplicator? deduplicator,
     NotificationService? notificationService,
+    Future<void> Function()? setupHandler,
   })  : _onNavigate = onNavigate,
         deduplicator = deduplicator ?? NotificationDeduplicator(),
-        _notificationService = notificationService ?? NotificationService();
+        _notificationService = notificationService ?? NotificationService(),
+        _setupHandler = setupHandler;
 
   /// Sayfa widget'ı (`SolarDashboardPage`) başlatıldığında yönlendirme callback'ini bağlar.
   /// Varsa bekleyen yönlendirmeyi tek seferlik tüketir. initState sırasında widget ağacı
@@ -145,91 +150,108 @@ class FcmService {
   }
 
   /// FCM kurulumunu ve dinleyicilerini başlatır.
-  Future<void> setupFCM() async {
-    if (kIsWeb) return;
-    if (_isInitialized) return;
-    _isInitialized = true;
-    cancelSubscriptions();
-    _isInitialized = true;
+  /// Başarısızlık durumunda (getToken, izin hatası vb.) başlatma bayrağı false kalır ve tekrar denenebilir.
+  /// Eşzamanlı çağrılarda kurulum yalnızca bir kez yürütülür.
+  Future<void> setupFCM() {
+    if (kIsWeb) return Future.value();
+    if (_isInitialized) return Future.value();
+    if (_ongoingSetup != null) return _ongoingSetup!;
+
+    _ongoingSetup = _performSetupFCM();
+    return _ongoingSetup!;
+  }
+
+  Future<void> _performSetupFCM() async {
+    _cancelListeners();
 
     try {
-      // NotificationService Singleton başlatılması
-      await _notificationService.init();
+      if (_setupHandler != null) {
+        await _setupHandler();
+      } else {
+        // NotificationService Singleton başlatılması
+        await _notificationService.init();
 
-      // Yerel bildirim (Local Notification) tıklama dinleyicisi
-      _selectNotificationSubscription =
-          NotificationService.selectNotificationStream.stream.listen((String? payload) {
-        if (payload != null && payload.isNotEmpty) {
-          try {
-            final Map<String, dynamic> data = jsonDecode(payload);
-            handleNotificationTap(data);
-          } catch (e) {
-            debugPrint("Lokal bildirim payload ayrıştırma hatası: $e");
+        // Yerel bildirim (Local Notification) tıklama dinleyicisi
+        _selectNotificationSubscription =
+            NotificationService.selectNotificationStream.stream.listen((String? payload) {
+          if (payload != null && payload.isNotEmpty) {
+            try {
+              final Map<String, dynamic> data = jsonDecode(payload);
+              handleNotificationTap(data);
+            } catch (e) {
+              debugPrint("Lokal bildirim payload ayrıştırma hatası: $e");
+            }
           }
+        });
+
+        // Foreground mesaj dinleyicisi (Uygulama açıkken)
+        _onMessageSubscription = FirebaseMessaging.onMessage.listen((RemoteMessage message) {
+          // Aynı bildirimin mükerrer gösterilmesini önleme kontrolü
+          final String? messageId = message.messageId;
+          if (!deduplicator.shouldProcess(messageId)) {
+            debugPrint("Mükerrer foreground bildirim engellendi: $messageId");
+            return;
+          }
+
+          String title = 'Bildirim';
+          String body = '';
+
+          if (message.notification != null) {
+            title = message.notification!.title ?? 'Bildirim';
+            body = message.notification!.body ?? '';
+          } else if (message.data.isNotEmpty) {
+            // Data-only mesaj ise
+            title = message.data['title'] ?? 'Bildirim';
+            body = message.data['body'] ?? '';
+          }
+
+          // Yerel bildirimi göster
+          _notificationService.showNotification(
+            messageId: messageId,
+            title: title,
+            body: body,
+            payload: jsonEncode(message.data),
+          );
+        });
+
+        // Terminated State (Uygulama kapalıyken bildirime tıklanarak açıldığında)
+        RemoteMessage? initialMessage = await FirebaseMessaging.instance.getInitialMessage();
+        if (initialMessage != null) {
+          debugPrint("Uygulama kapalıyken bildirime tıklanarak açıldı: ${initialMessage.data}");
+          handleNotificationTap(initialMessage.data);
         }
-      });
 
-      // Foreground mesaj dinleyicisi (Uygulama açıkken)
-      _onMessageSubscription = FirebaseMessaging.onMessage.listen((RemoteMessage message) {
-        // Aynı bildirimin mükerrer gösterilmesini önleme kontrolü
-        final String? messageId = message.messageId;
-        if (!deduplicator.shouldProcess(messageId)) {
-          debugPrint("Mükerrer foreground bildirim engellendi: $messageId");
-          return;
+        // Background State (Uygulama arka plandayken bildirime tıklanarak açıldığında)
+        _onMessageOpenedAppSubscription =
+            FirebaseMessaging.onMessageOpenedApp.listen((RemoteMessage message) {
+          debugPrint("Uygulama arka plandayken bildirime tıklanarak açıldı: ${message.data}");
+          handleNotificationTap(message.data);
+        });
+
+        // FCM Token al ve Firestore'a kaydet (giriş yapmış kullanıcı UID'si ile)
+        String? token = await FirebaseMessaging.instance.getToken();
+        if (token != null) {
+          await saveTokenToFirestore(token);
         }
 
-        String title = 'Bildirim';
-        String body = '';
+        // Token yenilendiğinde dinle
+        _onTokenRefreshSubscription =
+            FirebaseMessaging.instance.onTokenRefresh.listen((newToken) async {
+          await saveTokenToFirestore(newToken);
+        });
 
-        if (message.notification != null) {
-          title = message.notification!.title ?? 'Bildirim';
-          body = message.notification!.body ?? '';
-        } else if (message.data.isNotEmpty) {
-          // Data-only mesaj ise
-          title = message.data['title'] ?? 'Bildirim';
-          body = message.data['body'] ?? '';
-        }
-
-        // Yerel bildirimi göster
-        _notificationService.showNotification(
-          messageId: messageId,
-          title: title,
-          body: body,
-          payload: jsonEncode(message.data),
-        );
-      });
-
-      // Terminated State (Uygulama kapalıyken bildirime tıklanarak açıldığında)
-      RemoteMessage? initialMessage = await FirebaseMessaging.instance.getInitialMessage();
-      if (initialMessage != null) {
-        debugPrint("Uygulama kapalıyken bildirime tıklanarak açıldı: ${initialMessage.data}");
-        handleNotificationTap(initialMessage.data);
+        // Topic aboneliği ("solar_alerts")
+        await FirebaseMessaging.instance.subscribeToTopic("solar_alerts");
+        debugPrint("Solar alerts topic aboneliği başarıyla tamamlandı.");
       }
 
-      // Background State (Uygulama arka plandayken bildirime tıklanarak açıldığında)
-      _onMessageOpenedAppSubscription =
-          FirebaseMessaging.onMessageOpenedApp.listen((RemoteMessage message) {
-        debugPrint("Uygulama arka plandayken bildirime tıklanarak açıldı: ${message.data}");
-        handleNotificationTap(message.data);
-      });
-
-      // FCM Token al ve Firestore'a kaydet (giriş yapmış kullanıcı UID'si ile)
-      String? token = await FirebaseMessaging.instance.getToken();
-      if (token != null) {
-        await saveTokenToFirestore(token);
-      }
-
-      // Token yenilendiğinde dinle
-      _onTokenRefreshSubscription =
-          FirebaseMessaging.instance.onTokenRefresh.listen((newToken) async {
-        await saveTokenToFirestore(newToken);
-      });
-
-      // Topic aboneliği ("solar_alerts")
-      await FirebaseMessaging.instance.subscribeToTopic("solar_alerts");
-      debugPrint("Solar alerts topic aboneliği başarıyla tamamlandı.");
+      _isInitialized = true;
     } catch (e) {
+      _isInitialized = false;
+      _cancelListeners();
       debugPrint("FCM başlatma hatası: $e");
+    } finally {
+      _ongoingSetup = null;
     }
   }
 
@@ -269,8 +291,8 @@ class FcmService {
     }
   }
 
-  /// Tüm FCM ve bildirim aboneliklerini iptal eder.
-  void cancelSubscriptions() {
+  /// Dinleyicileri iptal eden özel metod; _isInitialized bayrağına dokunmaz.
+  void _cancelListeners() {
     _selectNotificationSubscription?.cancel();
     _selectNotificationSubscription = null;
     _onMessageSubscription?.cancel();
@@ -279,6 +301,11 @@ class FcmService {
     _onMessageOpenedAppSubscription = null;
     _onTokenRefreshSubscription?.cancel();
     _onTokenRefreshSubscription = null;
+  }
+
+  /// Tüm FCM ve bildirim aboneliklerini iptal eder ve başlatma durumunu sıfırlar.
+  void cancelSubscriptions() {
+    _cancelListeners();
     _isInitialized = false;
   }
 

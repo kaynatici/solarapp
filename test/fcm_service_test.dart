@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:solar_app/services/fcm_service.dart';
@@ -344,6 +346,102 @@ void main() {
       fcmService.handleNotificationTap({'kategori': 'baglanti'});
       expect(callCount, equals(1)); // Artık çağrılmaz
       expect(fcmService.pendingNavigation, isNotNull);
+    });
+  });
+
+  group('FcmService setupFCM Dayanıklılık ve Yeniden Deneme Tests (Düzeltme C)', () {
+    test('getToken/izin hatası durumunda bayrak false kalır ve ikinci çağrı yeniden dener', () async {
+      final mockRepo = MockSolarRepository();
+      int handlerCallCount = 0;
+      bool shouldThrow = true;
+
+      final fcmService = FcmService(
+        repository: mockRepo,
+        setupHandler: () async {
+          handlerCallCount++;
+          if (shouldThrow) {
+            throw Exception('FCM getToken izin hatası');
+          }
+        },
+      );
+
+      // İlk çağrı hata fırlatır
+      await fcmService.setupFCM();
+      expect(handlerCallCount, equals(1));
+      expect(fcmService.isInitialized, isFalse);
+
+      // İkinci çağrıda hata çözüldü
+      shouldThrow = false;
+      await fcmService.setupFCM();
+      expect(handlerCallCount, equals(2));
+      expect(fcmService.isInitialized, isTrue);
+    });
+
+    test('başarılı kurulum sonrasında ikinci çağrı no-op olur', () async {
+      final mockRepo = MockSolarRepository();
+      int handlerCallCount = 0;
+
+      final fcmService = FcmService(
+        repository: mockRepo,
+        setupHandler: () async {
+          handlerCallCount++;
+        },
+      );
+
+      await fcmService.setupFCM();
+      expect(handlerCallCount, equals(1));
+      expect(fcmService.isInitialized, isTrue);
+
+      // İkinci çağrı: no-op olmalı
+      await fcmService.setupFCM();
+      expect(handlerCallCount, equals(1));
+      expect(fcmService.isInitialized, isTrue);
+    });
+
+    test('eşzamanlı iki setupFCM çağrısında kurulum yalnızca bir kez yürütülür', () async {
+      final mockRepo = MockSolarRepository();
+      int handlerCallCount = 0;
+      final completer = Completer<void>();
+
+      final fcmService = FcmService(
+        repository: mockRepo,
+        setupHandler: () async {
+          handlerCallCount++;
+          await completer.future;
+        },
+      );
+
+      // İki çağrı eşzamanlı başlatılır
+      final future1 = fcmService.setupFCM();
+      final future2 = fcmService.setupFCM();
+
+      // Kurulum tamamlanır
+      completer.complete();
+      await Future.wait([future1, future2]);
+
+      expect(handlerCallCount, equals(1));
+      expect(fcmService.isInitialized, isTrue);
+    });
+
+    test('cancelSubscriptions bayrağı sıfırlar ve tekrar kuruluma izin verir', () async {
+      final mockRepo = MockSolarRepository();
+      int handlerCallCount = 0;
+
+      final fcmService = FcmService(
+        repository: mockRepo,
+        setupHandler: () async => handlerCallCount++,
+      );
+
+      await fcmService.setupFCM();
+      expect(fcmService.isInitialized, isTrue);
+      expect(handlerCallCount, equals(1));
+
+      fcmService.cancelSubscriptions();
+      expect(fcmService.isInitialized, isFalse);
+
+      await fcmService.setupFCM();
+      expect(fcmService.isInitialized, isTrue);
+      expect(handlerCallCount, equals(2));
     });
   });
 
