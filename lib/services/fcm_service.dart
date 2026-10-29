@@ -3,7 +3,8 @@ import 'dart:convert';
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
-import 'package:flutter/foundation.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/widgets.dart';
 import 'package:solar_app/services/notification_service.dart';
 import 'package:solar_app/services/solar_repository.dart';
 
@@ -87,13 +88,19 @@ class FcmService {
         _notificationService = notificationService ?? NotificationService();
 
   /// Sayfa widget'ı (`SolarDashboardPage`) başlatıldığında yönlendirme callback'ini bağlar.
-  /// Varsa bekleyen yönlendirmeyi tek seferlik tüketir.
+  /// Varsa bekleyen yönlendirmeyi tek seferlik tüketir. initState sırasında widget ağacı
+  /// inşa halindeyken setState çağrılmaması için kareden sonra (post-frame) çalıştırır.
   void attachNavigation(void Function(int page) callback) {
     _onNavigate = callback;
     if (_pendingNavigation != null) {
       final pending = _pendingNavigation!;
       _pendingNavigation = null;
-      callback(pending.page);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_onNavigate == callback) {
+          callback(pending.page);
+        }
+      });
+      WidgetsBinding.instance.scheduleFrame();
     }
   }
 

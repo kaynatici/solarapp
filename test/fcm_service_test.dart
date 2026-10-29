@@ -1,3 +1,4 @@
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:solar_app/services/fcm_service.dart';
 import 'package:solar_app/services/notification_service.dart';
@@ -158,7 +159,8 @@ void main() {
   });
 
   group('FcmService Navigation Attach/Detach & Pending Navigation Tests (2d)', () {
-    test('Sayfa bağlanmamışken bildirim tıklanırsa pendingNavigation oluşturulur; bağlanınca tek seferlik tüketilir', () {
+    testWidgets('Sayfa bağlanmamışken bildirim tıklanırsa pendingNavigation oluşturulur; bağlanınca bir kare sonra tek seferlik tüketilir', (WidgetTester tester) async {
+      await tester.pumpWidget(const SizedBox());
       final mockRepo = MockSolarRepository();
       final fcmService = FcmService(repository: mockRepo);
 
@@ -167,12 +169,31 @@ void main() {
 
       expect(fcmService.pendingNavigation, equals(const PendingNavigation(page: 4, panelId: 'panel_42')));
 
-      // Sayfa bağlandığında callback çağrılır ve bekleyen yönlendirme temizlenir
+      // Sayfa bağlandığında callback hemen çağrılmaz (frame sonrasına planlanır)
       int? navigatedPage;
       fcmService.attachNavigation((page) => navigatedPage = page);
 
-      expect(navigatedPage, equals(4));
       expect(fcmService.pendingNavigation, isNull);
+      expect(navigatedPage, isNull); // Henüz frame geçmedi
+
+      // Bir kare ilerlet (post-frame callback tetiklenir)
+      await tester.pump();
+
+      expect(navigatedPage, equals(4)); // Post-frame callback ile çalıştı
+    });
+
+    testWidgets('attachNavigation sonrası kareden önce detach edilirse callback iptal edilir', (WidgetTester tester) async {
+      await tester.pumpWidget(const SizedBox());
+      final mockRepo = MockSolarRepository();
+      final fcmService = FcmService(repository: mockRepo);
+
+      fcmService.handleNotificationTap({'kategori': 'baglanti'});
+      int? navigatedPage;
+      fcmService.attachNavigation((page) => navigatedPage = page);
+      fcmService.detachNavigation();
+
+      await tester.pump();
+      expect(navigatedPage, isNull);
     });
 
     test('detachNavigation sonrası tıklamalarda ölü callback çağrılmaz ve beklemeye alınır', () {
