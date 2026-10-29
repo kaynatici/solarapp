@@ -34,6 +34,9 @@ void main() {
     bool isOffline = false,
     String? errorMessage,
     double? latestEnerjiKwh,
+    DateTime? latestEnerjiBucket,
+    List<SolarData?> history = const [],
+    DateTime Function()? clock,
     Size? surfaceSize,
   }) {
     return MaterialApp(
@@ -44,6 +47,9 @@ void main() {
             isOffline: isOffline,
             errorMessage: errorMessage,
             latestEnerjiKwh: latestEnerjiKwh,
+            latestEnerjiBucket: latestEnerjiBucket,
+            history: history,
+            clock: clock,
           ),
         ),
       ),
@@ -196,6 +202,41 @@ void main() {
       await tester.pump();
       expect(LiveTab.gridCount(capturedCtx), 1);
       expect(LiveTab.gridAspectRatio(capturedCtx), 3.0);
+    });
+
+    testWidgets('Senaryo 7: Yeni saat başında (+1 sn) tek seferlik Timer tetiklenip kartı yeniden hesaplar/çizer', (tester) async {
+      DateTime fakeNow = DateTime(2026, 5, 10, 14, 59, 55); // 15:00:00 a 5 sn var
+      final bucket = DateTime(2026, 5, 10, 14, 0, 0);
+      final data = sampleData(guc: 2000.0);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: LiveTab(
+              data: data,
+              latestEnerjiKwh: 5.25,
+              latestEnerjiBucket: bucket,
+              history: const [],
+              clock: () => fakeNow,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Saat henüz 14:xx iken 5.250 görünür
+      expect(find.text('5.250'), findsOneWidget);
+
+      // Zamanı 15:00:02 ye ilerlet (saat başı + 1 sn geçti)
+      fakeNow = DateTime(2026, 5, 10, 15, 0, 2);
+
+      // Timer'ın tetiklenmesi için 7 saniye pump et (5 sn + 1 sn timer + marj)
+      await tester.pump(const Duration(seconds: 7));
+      await tester.pumpAndSettle();
+
+      // Saat 15:00'a geçtiği ve 15:00 saatinde history olmadığı için kart '-' değerine döner
+      expect(find.text('-'), findsOneWidget);
+      expect(find.text('5.250'), findsNothing);
     });
   });
 }

@@ -1584,6 +1584,8 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
       isOffline: isOffline,
       errorMessage: errorMessage,
       latestEnerjiKwh: latestEnerjiKwh,
+      latestEnerjiBucket: latestEnerjiBucket,
+      history: history,
     );
   }
 

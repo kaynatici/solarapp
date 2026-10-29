@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../models/solar_data.dart';
 import '../../widgets/big_stat_card.dart';
+import '../../widgets/energy_stat_card.dart';
 import '../../widgets/fade_slide.dart';
 import '../../widgets/metric_card.dart';
 import '../../widgets/system_status_card.dart';
@@ -11,6 +12,9 @@ class LiveTab extends StatelessWidget {
   final bool isOffline;
   final String? errorMessage;
   final double? latestEnerjiKwh;
+  final DateTime? latestEnerjiBucket;
+  final List<SolarData?> history;
+  final DateTime Function()? clock;
 
   const LiveTab({
     super.key,
@@ -18,6 +22,9 @@ class LiveTab extends StatelessWidget {
     this.isOffline = false,
     this.errorMessage,
     this.latestEnerjiKwh,
+    this.latestEnerjiBucket,
+    this.history = const [],
+    this.clock,
   });
 
   static int gridCount(BuildContext context) {
@@ -141,13 +148,12 @@ class LiveTab extends StatelessWidget {
                   Expanded(
                     child: FadeSlide(
                       delay: const Duration(milliseconds: 800),
-                      child: BigStatCard(
-                        label: 'ÜRETİLEN ENERJİ',
-                        numericValue: latestEnerjiKwh,
-                        unit: 'kWh',
-                        icon: Icons.energy_savings_leaf_rounded,
+                      child: EnergyStatCard(
+                        value: latestEnerjiKwh,
+                        bucket: latestEnerjiBucket,
+                        history: history,
+                        clock: clock,
                         color: kPrimary,
-                        decimalPlaces: 3,
                       ),
                     ),
                   ),
@@ -169,13 +175,12 @@ class LiveTab extends StatelessWidget {
                   const SizedBox(height: 16),
                   FadeSlide(
                     delay: const Duration(milliseconds: 800),
-                    child: BigStatCard(
-                      label: 'ÜRETİLEN ENERJİ',
-                      numericValue: latestEnerjiKwh,
-                      unit: 'kWh',
-                      icon: Icons.energy_savings_leaf_rounded,
+                    child: EnergyStatCard(
+                      value: latestEnerjiKwh,
+                      bucket: latestEnerjiBucket,
+                      history: history,
+                      clock: clock,
                       color: kPrimary,
-                      decimalPlaces: 3,
                     ),
                   ),
                 ],
