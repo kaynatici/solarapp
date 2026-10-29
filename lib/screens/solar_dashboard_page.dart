@@ -1197,14 +1197,18 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text(
-          label,
-          style: TextStyle(
-            fontSize: 14,
-            color: isDark ? const Color(0xFFB0B0B0) : const Color(0xFF555555),
+        Expanded(
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 14,
+              color: isDark ? const Color(0xFFB0B0B0) : const Color(0xFF555555),
+            ),
           ),
         ),
+        const SizedBox(width: 8),
         Row(
+          mainAxisSize: MainAxisSize.min,
           children: [
             Container(
               width: 8,
@@ -1574,6 +1578,8 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
                     fontWeight: FontWeight.w500,
                   ),
                 ),
+                const SizedBox(height: 6),
+                _buildPanelSelector(kPrimary, isDark),
               ],
             ),
           ),
@@ -1584,6 +1590,121 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildPanelSelector(Color kPrimary, bool isDark) {
+    final bool hasMultiple = (widget.userPanels != null && widget.userPanels!.length > 1);
+
+    final panelWidget = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF004D40).withValues(alpha: 0.3) : const Color(0xFFE0F2F1),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: kPrimary.withValues(alpha: 0.3),
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.solar_power_outlined, size: 14, color: kPrimary),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              _panel.ad,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: kPrimary,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          if (hasMultiple) ...[
+            const SizedBox(width: 4),
+            Icon(Icons.keyboard_arrow_down_rounded, size: 16, color: kPrimary),
+          ],
+        ],
+      ),
+    );
+
+    if (!hasMultiple) {
+      return panelWidget;
+    }
+
+    return InkWell(
+      key: const ValueKey('panel_selector_button'),
+      onTap: _showPanelSelectionModal,
+      borderRadius: BorderRadius.circular(12),
+      child: panelWidget,
+    );
+  }
+
+  void _showPanelSelectionModal() {
+    final panels = widget.userPanels ?? [_panel];
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    showModalBottomSheet<void>(
+      context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (BuildContext sheetContext) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+                  child: Text(
+                    'Panel Seçin',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                      color: isDark ? Colors.white : const Color(0xFF263238),
+                    ),
+                  ),
+                ),
+                const Divider(),
+                Flexible(
+                  child: ListView.builder(
+                    shrinkWrap: true,
+                    itemCount: panels.length,
+                    itemBuilder: (context, index) {
+                      final item = panels[index];
+                      final bool isSelected = item.id == _panel.id;
+                      return ListTile(
+                        key: ValueKey('panel_item_${item.id}'),
+                        leading: Icon(
+                          isSelected ? Icons.radio_button_checked : Icons.radio_button_off,
+                          color: isSelected ? const Color(0xFF00897B) : Colors.grey,
+                        ),
+                        title: Text(
+                          item.ad,
+                          style: TextStyle(
+                            fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                          ),
+                        ),
+                        onTap: () {
+                          Navigator.of(sheetContext).pop();
+                          if (!isSelected) {
+                            widget.onPanelChanged?.call(item);
+                          }
+                        },
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 
