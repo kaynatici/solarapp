@@ -2,12 +2,21 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:solar_app/models/panel.dart';
+import 'package:solar_app/screens/solar_dashboard_page.dart';
 import 'package:solar_app/services/fcm_service.dart';
 import 'package:solar_app/services/notification_service.dart';
 import 'package:solar_app/services/solar_repository.dart';
 
 class MockSolarRepository implements SolarRepository {
   final List<String> readDocIds = [];
+
+  @override
+  bool? get dbUsesIntTimestamp => true;
+
+  @override
+  Future<bool> detectTimestampType() async => true;
 
   @override
   Future<void> markNotificationAsRead(String docId) async {
@@ -443,6 +452,99 @@ void main() {
       expect(fcmService.isInitialized, isTrue);
       expect(handlerCallCount, equals(2));
     });
+  });
+
+  group('FcmService Bağlantı Dönünce Yeniden Kurulum Tests (Düzeltme B)', () {
+    testWidgets(
+      'kurulum hata verir, bağlantı dönünce ikinci çağrı başarılı olur; bağlantı gidip gelince kuruluysa ikinci kez kurulmaz',
+      (WidgetTester tester) async {
+        SharedPreferences.setMockInitialValues({});
+        final mockRepo = MockSolarRepository();
+        int fcmSetupCallCount = 0;
+        bool shouldFcmThrow = true;
+        bool currentInternet = false;
+
+        final fcmService = FcmService(
+          repository: mockRepo,
+          setupHandler: () async {
+            fcmSetupCallCount++;
+            if (shouldFcmThrow) {
+              throw Exception('FCM çevrimdışı hatası');
+            }
+          },
+        );
+
+        // 1. İlk kurulum çevrimdışıyken hata fırlatır
+        await fcmService.setupFCM();
+        expect(fcmSetupCallCount, equals(1));
+        expect(fcmService.isInitialized, isFalse);
+
+        final panelA = Panel(
+          id: 'panel_a',
+          ad: 'Panel A',
+          enlem: 39.0,
+          boylam: 35.0,
+          birimFiyat: 2.5,
+          olcumAraligiDk: 5,
+          uyeUidler: const ['test_uid'],
+          eskiYol: false,
+        );
+
+        // 2. Dashboard başlatılır (internetChecker false döner -> isOffline = true)
+        await tester.pumpWidget(
+          MaterialApp(
+            home: SolarDashboardPage(
+              repository: mockRepo,
+              fcmService: fcmService,
+              panel: panelA,
+              userPanels: [panelA],
+              internetChecker: () async => currentInternet,
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+
+        final dashboardState = tester.state(find.byType(SolarDashboardPage)) as dynamic;
+        dashboardState.setState(() {
+          dashboardState.isOffline = true;
+        });
+        await tester.pump();
+
+        // Çevrimdışı iken bağlantı kontrolü çalışsa bile setupFCM çağrılmamalıdır
+        await tester.pump(const Duration(seconds: 11));
+        expect(fcmSetupCallCount, equals(1));
+        expect(fcmService.isInitialized, isFalse);
+
+        // 3. Bağlantı geri gelir (currentInternet = true, hata çözüldü)
+        currentInternet = true;
+        shouldFcmThrow = false;
+
+        // 10 saniyelik periyodik timer tetiklenir -> _checkInternetConnection çalışır
+        await tester.pump(const Duration(seconds: 11));
+
+        // İkinci çağrı başarılı olmalı ve isInitialized true olmalı
+        expect(fcmSetupCallCount, equals(2));
+        expect(fcmService.isInitialized, isTrue);
+
+        // 4. Bağlantı gidip gelsin:
+        // isOffline = true simüle edilir
+        dashboardState.setState(() {
+          dashboardState.isOffline = true;
+        });
+        await tester.pump();
+
+        // Bağlantı tekrar kontrol edilir (zaten kurulu olduğu için no-op olmalı)
+        await tester.pump(const Duration(seconds: 11));
+
+        // Kurulum tekrar çalıştırılmamalı, sayaç 2 kalmalı
+        expect(fcmSetupCallCount, equals(2));
+        expect(fcmService.isInitialized, isTrue);
+
+        // Test biterken widget dispose edilir (timer iptali)
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
   });
 
   group('NotificationService ID Üretimi Tests', () {

@@ -45,6 +45,7 @@ class SolarDashboardPage extends StatefulWidget {
   final List<Panel>? userPanels;
   final void Function(Panel panel)? onPanelChanged;
   final FcmService? fcmService;
+  final Future<bool> Function()? internetChecker;
 
   const SolarDashboardPage({
     super.key,
@@ -53,6 +54,7 @@ class SolarDashboardPage extends StatefulWidget {
     this.userPanels,
     this.onPanelChanged,
     this.fcmService,
+    this.internetChecker,
   });
 
   @override
@@ -336,6 +338,9 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
   }
 
   Future<bool> _checkInternet() async {
+    if (widget.internetChecker != null) {
+      return widget.internetChecker!();
+    }
     if (kIsWeb) return true;
     if (!_isFirebaseEnabled) return false;
     try {
@@ -377,6 +382,7 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
       }
       if (_saatlikSubscription == null) _setupEnerjiListener();
       if (_bildirimlerSubscription == null) _setupBildirimlerListener();
+      _fcmService.setupFCM();
     }
   }
 
