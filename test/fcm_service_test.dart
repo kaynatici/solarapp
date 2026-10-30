@@ -547,6 +547,99 @@ void main() {
     );
   });
 
+  group('FcmService İptal Nesli ve Çıkış Bekleme Tests (Düzeltme C)', () {
+    test('kurulum sürerken cancelSubscriptions çağrılırsa topic aboneliği çağrılmaz ve isInitialized false kalır', () async {
+      final mockRepo = MockSolarRepository();
+      final setupCompleter = Completer<void>();
+      bool topicSubscribed = false;
+
+      late final FcmService fcmService;
+      fcmService = FcmService(
+        repository: mockRepo,
+        setupHandler: () async {
+          await setupCompleter.future;
+        },
+        topicSubscriber: (topic) async {
+          topicSubscribed = true;
+        },
+      );
+
+      final setupFuture = fcmService.setupFCM();
+      // Kurulum devam ederken iptal edilir (nesil artar)
+      fcmService.cancelSubscriptions();
+
+      setupCompleter.complete();
+      await setupFuture;
+
+      expect(topicSubscribed, isFalse);
+      expect(fcmService.isInitialized, isFalse);
+    });
+
+    test('kurulum sürerken unsubscribeAndDeleteToken çağrılırsa önce kurulumu bekler, sonra çıkar', () async {
+      final mockRepo = MockSolarRepository();
+      final setupCompleter = Completer<void>();
+      bool setupCompleted = false;
+      bool unsubCalled = false;
+      bool tokenDeleted = false;
+
+      final fcmService = FcmService(
+        repository: mockRepo,
+        setupHandler: () async {
+          await setupCompleter.future;
+          setupCompleted = true;
+        },
+        topicUnsubscriber: (topic) async {
+          expect(setupCompleted, isTrue);
+          unsubCalled = true;
+        },
+        tokenDeleter: () async {
+          expect(setupCompleted, isTrue);
+          tokenDeleted = true;
+        },
+      );
+
+      final setupFuture = fcmService.setupFCM();
+      final unsubFuture = fcmService.unsubscribeAndDeleteToken();
+
+      expect(unsubCalled, isFalse);
+      expect(tokenDeleted, isFalse);
+
+      setupCompleter.complete();
+      await Future.wait([setupFuture, unsubFuture]);
+
+      expect(setupCompleted, isTrue);
+      expect(unsubCalled, isTrue);
+      expect(tokenDeleted, isTrue);
+    });
+
+    test('kurulum hata fırlatsa bile unsubscribeAndDeleteToken hatayı yutar ve çıkışı tamamlar', () async {
+      final mockRepo = MockSolarRepository();
+      final setupCompleter = Completer<void>();
+      bool unsubCalled = false;
+
+      final fcmService = FcmService(
+        repository: mockRepo,
+        setupHandler: () async {
+          await setupCompleter.future;
+          throw Exception('Ağ hatası');
+        },
+        topicUnsubscriber: (topic) async {
+          unsubCalled = true;
+        },
+        tokenDeleter: () async {},
+      );
+
+      final setupFuture = fcmService.setupFCM();
+      final unsubFuture = fcmService.unsubscribeAndDeleteToken();
+
+      setupCompleter.complete();
+      await Future.wait([setupFuture, unsubFuture]);
+
+      expect(unsubCalled, isTrue);
+      expect(fcmService.isInitialized, isFalse);
+    });
+  });
+
   group('NotificationService ID Üretimi Tests', () {
     test('Aynı başlık ve metinle messageId olmadan iki çağrı farklı id alır', () {
       final service = NotificationService();

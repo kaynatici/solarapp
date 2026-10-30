@@ -68,7 +68,11 @@ class FcmService {
   final NotificationDeduplicator deduplicator;
   final NotificationService _notificationService;
   final Future<void> Function()? _setupHandler;
+  final Future<void> Function(String topic)? _topicSubscriber;
+  final Future<void> Function(String topic)? _topicUnsubscriber;
+  final Future<void> Function()? _tokenDeleter;
 
+  int _generation = 0;
   bool _isInitialized = false;
   Future<void>? _ongoingSetup;
 
@@ -87,10 +91,16 @@ class FcmService {
     NotificationDeduplicator? deduplicator,
     NotificationService? notificationService,
     Future<void> Function()? setupHandler,
+    Future<void> Function(String topic)? topicSubscriber,
+    Future<void> Function(String topic)? topicUnsubscriber,
+    Future<void> Function()? tokenDeleter,
   })  : _onNavigate = onNavigate,
         deduplicator = deduplicator ?? NotificationDeduplicator(),
         _notificationService = notificationService ?? NotificationService(),
-        _setupHandler = setupHandler;
+        _setupHandler = setupHandler,
+        _topicSubscriber = topicSubscriber,
+        _topicUnsubscriber = topicUnsubscriber,
+        _tokenDeleter = tokenDeleter;
 
   /// Sayfa widget'ı (`SolarDashboardPage`) başlatıldığında yönlendirme callback'ini bağlar.
   /// Varsa bekleyen yönlendirmeyi tek seferlik tüketir. initState sırasında widget ağacı
@@ -163,6 +173,7 @@ class FcmService {
 
   Future<void> _performSetupFCM() async {
     _cancelListeners();
+    final int setupGeneration = _generation;
 
     try {
       if (_setupHandler != null) {
@@ -239,10 +250,28 @@ class FcmService {
             FirebaseMessaging.instance.onTokenRefresh.listen((newToken) async {
           await saveTokenToFirestore(newToken);
         });
+      }
 
-        // Topic aboneliği ("solar_alerts")
+      // subscribeToTopic'ten önce nesil kontrolü
+      if (_generation != setupGeneration) {
+        _cancelListeners();
+        _isInitialized = false;
+        return;
+      }
+
+      // Topic aboneliği ("solar_alerts")
+      if (_topicSubscriber != null) {
+        await _topicSubscriber('solar_alerts');
+      } else if (_setupHandler == null) {
         await FirebaseMessaging.instance.subscribeToTopic("solar_alerts");
         debugPrint("Solar alerts topic aboneliği başarıyla tamamlandı.");
+      }
+
+      // _isInitialized = true'dan önce nesil kontrolü
+      if (_generation != setupGeneration) {
+        _cancelListeners();
+        _isInitialized = false;
+        return;
       }
 
       _isInitialized = true;
@@ -303,18 +332,34 @@ class FcmService {
     _onTokenRefreshSubscription = null;
   }
 
-  /// Tüm FCM ve bildirim aboneliklerini iptal eder ve başlatma durumunu sıfırlar.
+  /// Tüm FCM ve bildirim aboneliklerini iptal eder, iptal neslini artırır ve başlatma durumunu sıfırlar.
   void cancelSubscriptions() {
+    _generation++;
     _cancelListeners();
     _isInitialized = false;
   }
 
-  /// Çıkış sırasında topic aboneliğinden çıkar ve token'ı siler (web hariç).
+  /// Çıkış sırasında varsa devam eden FCM kurulumunu bekler, ardından topic aboneliğinden çıkar ve token'ı siler.
   Future<void> unsubscribeAndDeleteToken() async {
+    if (_ongoingSetup != null) {
+      try {
+        await _ongoingSetup;
+      } catch (_) {
+        // Kurulum hatası yutulur; çıkış işlemi devam eder.
+      }
+    }
     if (!kIsWeb) {
       try {
-        await FirebaseMessaging.instance.unsubscribeFromTopic("solar_alerts");
-        await FirebaseMessaging.instance.deleteToken();
+        if (_topicUnsubscriber != null) {
+          await _topicUnsubscriber('solar_alerts');
+        } else {
+          await FirebaseMessaging.instance.unsubscribeFromTopic("solar_alerts");
+        }
+        if (_tokenDeleter != null) {
+          await _tokenDeleter();
+        } else {
+          await FirebaseMessaging.instance.deleteToken();
+        }
       } catch (e) {
         debugPrint("Topic/token çıkış hatası (yutuldu): $e");
       }
