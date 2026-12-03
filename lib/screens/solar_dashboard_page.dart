@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:excel/excel.dart' show Excel;
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -14,18 +16,20 @@ import 'package:pdf/pdf.dart';
 import 'package:printing/printing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../controllers/dashboard_settings.dart';
+import '../controllers/history_controller.dart';
+import '../controllers/report_controller.dart';
 import '../main.dart' show themeNotifier;
-import '../models/chart_config.dart';
 import '../models/panel.dart';
 import '../models/report_constants.dart';
 import '../models/solar_data.dart';
 import '../services/live_series_service.dart';
 import '../services/panel_paths.dart';
-import '../services/panel_repository.dart';
 import '../services/solar_repository.dart';
 import '../services/report_service.dart';
 import '../services/export_service.dart';
 import '../services/fcm_service.dart';
+import '../services/session_service.dart';
 import 'dashboard/settings_tab.dart';
 import 'dashboard/history_tab.dart';
 import 'dashboard/reports_tab.dart';
@@ -64,18 +68,9 @@ class SolarDashboardPage extends StatefulWidget {
 class _SolarDashboardPageState extends State<SolarDashboardPage> {
   int selectedPage = 0;
 
-  // Bildirim Ayarları
-  bool notifyPowerDrop = true;
-  bool notifyConnectivity = true;
-  bool notifyFirebaseDelay = true;
-  bool notifyPanelKritik = true;
-  bool notifyPanelUyari = true;
-  bool notifyGerilimDusuk = true;
-  bool notifyGerilimYuksek = true;
-  bool notifyUretimDurdu = true;
-  bool notifyKusPisleme = true;
-  bool notifyTozPisleme = true;
-
+  // Cihazda saklanan uyarı tercihleri ve grafik ayarları
+  final DashboardSettings _settings = DashboardSettings();
+  String cacheSizeStr = '0 KB';
 
   // Çevrimdışı Mod Durumu
   bool isOffline = false;
@@ -93,12 +88,6 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
   bool isLoading = true;
   String? errorMessage;
 
-  // Geçmiş Sayfası Veri Durumu (10 dk, kDailyBlocksCount = 144 blok)
-  DateTime selectedDate = DateTime.now();
-  List<SolarData?> historyIntervalData = [];
-  bool isLoadingHistory = false;
-  String? historyErrorMessage;
-
   // Enerji verisi (saatlik)
   // Firebase'de 'sensorVerisi/olcumler/saatlik' koleksiyonunda
   // 'enerji_kwh' alanı varsa ve geçerli saatle eşleşiyorsa oradan okunur;
@@ -108,34 +97,6 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
   double? _lastDocEnerji;
   DateTime? _lastDocBucket;
 
-  // Grafik Sayfası Yapılandırması (Anlık veriler)
-  List<ChartConfig> chartConfigs = [];
-  // Geçmiş Sayfası Yapılandırması (Saatlik veriler)
-  List<ChartConfig> historyChartConfigs = [];
-
-  // Raporlar Sayfası Durumu
-  String selectedReportType = ReportType.aylik; 
-  int reportYear = DateTime.now().year;
-  int reportMonth = DateTime.now().month;
-  String selectedSeason = SeasonType.ilkbahar;
-  final List<String> seasons = SeasonType.values;
-  final List<String> months = kMonths;
-
-  double totalPowerReport = 0;
-  double totalEnergyReport = 0;
-  double totalIncomeReport = 0;
-  bool isCalculatingReport = false;
-  String? reportErrorMessage;
-  bool reportHasData = true;
-  bool reportLimitReached = false;
-
-  // Excel Dışa Aktarma Durumu
-  DateTime excelStartDate = DateTime.now();
-  DateTime excelEndDate = DateTime.now();
-  bool isExportingExcel = false;
-  String? excelErrorMessage;
-  String cacheSizeStr = '0 KB';
-
   late final FcmService _fcmService;
   void Function(int page)? _navigationCallback;
 
@@ -143,6 +104,8 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
   late final PanelPaths _panelPaths;
   late final SolarRepository _repository;
   late final LiveSeriesService _liveSeriesService;
+  late final HistoryController _history;
+  late final ReportController _reports;
   String _appVersion = 'v1.0.0';
 
   @override
@@ -154,6 +117,20 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
     _liveSeriesService = LiveSeriesService(repository: _repository, paths: _panelPaths);
     _liveSeriesService.addListener(_onLiveSeriesUpdated);
     _liveSeriesService.initialize(initialWindow: const Duration(hours: 24));
+    _history = HistoryController(
+      panelId: _panel.id,
+      loadDay: (start, end) async => (await _rawLoader(maxRecords: 3000)(start, end)).docs,
+    )..addListener(_onControllerChanged);
+    _reports = ReportController(
+      loadSummaries: (startKey, endKey) => ReportService.loadDailySummaries(
+        paths: _panelPaths,
+        startKey: startKey,
+        endKey: endKey,
+      ),
+      rawLoaderFactory: _rawLoader,
+      birimFiyat: _panel.gecerliBirimFiyat,
+    )..addListener(_onControllerChanged);
+    _settings.addListener(_onControllerChanged);
     _loadAppVersion();
     _loadSettings();
     _initialLoad();
@@ -180,6 +157,18 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
       _fcmService.setupFCM();
     }
     _connectivityTimer = Timer.periodic(const Duration(seconds: 10), (_) => _checkInternetConnection());
+  }
+
+  /// Ham ölçümleri sayfalı ve en fazla [maxRecords] kayıtla okuyan yükleyici.
+  RawRangeLoader _rawLoader({required int maxRecords}) => (start, end) => ReportService.fetchReportData(
+        repository: _repository,
+        start: start,
+        end: end,
+        maxRecords: maxRecords,
+      );
+
+  void _onControllerChanged() {
+    if (mounted) setState(() {});
   }
 
   Future<void> _loadAppVersion() async {
@@ -233,7 +222,7 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
 
   Future<void> _logout() async {
     try {
-      // a) Tüm Firestore dinleyicilerini iptal et
+      // Bu sayfanın Firestore dinleyicilerini durdur
       _saatlikSubscription?.cancel();
       _saatlikSubscription = null;
       _bildirimlerSubscription?.cancel();
@@ -242,30 +231,9 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
       _connectivityTimer?.cancel();
       _connectivityTimer = null;
 
-      // b) Hâlâ oturum açıkken kullanicilar/{uid} belgesinden fcmToken alanını sil ve panel önbelleğini temizle
-      final user = FirebaseAuth.instance.currentUser;
-      if (user != null) {
-        try {
-          await FirebaseFirestore.instance
-              .collection('kullanicilar')
-              .doc(user.uid)
-              .update({'fcmToken': FieldValue.delete()});
-        } catch (e) {
-          debugPrint("FCM token silme hatası (yutuldu): $e");
-        }
-
-        final prefs = await SharedPreferences.getInstance();
-        await PanelRepository().clearCachedPanels(prefs, user.uid);
-      }
-
-      // c) Topic aboneliğinden çık ve token'ı sil (web hariç)
-      _fcmService.cancelSubscriptions();
-      await _fcmService.unsubscribeAndDeleteToken();
-
-      // d) Oturumu kapat
-      await FirebaseAuth.instance.signOut();
-
-      // e) Navigator.pushAndRemoveUntil KULLANILMIYOR; yönlendirmeyi main.dart StreamBuilder yapar.
+      // Token temizliği, panel önbelleği ve oturum kapatma.
+      // Yönlendirmeyi main.dart'taki authStateChanges StreamBuilder'ı yapar.
+      await SessionService().logout(_fcmService);
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -314,6 +282,9 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
   void dispose() {
     _liveSeriesService.removeListener(_onLiveSeriesUpdated);
     _liveSeriesService.dispose();
+    _history.dispose();
+    _reports.dispose();
+    _settings.dispose();
     _connectivityTimer?.cancel();
     _saatlikSubscription?.cancel();
     _bildirimlerSubscription?.cancel();
@@ -360,7 +331,7 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
       if (!mounted) return;
       _setupEnerjiListener();
       _setupBildirimlerListener();
-      _loadHistoryData(selectedDate);
+      _loadHistory(_history.selectedDate);
     } else {
       _loadDataFromCache();
     }
@@ -400,7 +371,7 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
       await _liveSeriesService.initialize(initialWindow: const Duration(hours: 24));
       if (_saatlikSubscription == null) _setupEnerjiListener();
       if (_bildirimlerSubscription == null) _setupBildirimlerListener();
-      _loadHistoryData(selectedDate);
+      _loadHistory(_history.selectedDate);
     } else {
       setState(() => isLoading = false);
     }
@@ -421,10 +392,7 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
       await prefs.remove(PanelCacheKeys.enerji(_panel.id));
       await prefs.remove(PanelCacheKeys.enerjiSaat(_panel.id));
     }
-    if (historyIntervalData.isNotEmpty) {
-      final jsonList = historyIntervalData.map((e) => e?.toJson()).toList();
-      await prefs.setString(PanelCacheKeys.historyInterval(_panel.id, _formatDateOnly(selectedDate)), jsonEncode(jsonList));
-    }
+    await _history.saveToCache(prefs);
     if (_dbNotifications.isNotEmpty) {
       await prefs.setString(PanelCacheKeys.notifications(_panel.id), jsonEncode(_dbNotifications));
     }
@@ -463,24 +431,7 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
       });
     }
 
-    final cachedInterval = prefs.getString(PanelCacheKeys.historyInterval(_panel.id, _formatDateOnly(selectedDate)));
-    if (cachedInterval != null && mounted) {
-      try {
-        final List decoded = jsonDecode(cachedInterval);
-        setState(() {
-          historyIntervalData = decoded.map((e) {
-            if (e == null) return null;
-            return SolarData.fromJsonOrNull(Map<String, dynamic>.from(e as Map));
-          }).toList();
-          isLoadingHistory = false;
-        });
-      } catch (e) {
-        debugPrint("Error parsing cached interval history: $e");
-        setState(() => isLoadingHistory = false);
-      }
-    } else if (mounted) {
-      setState(() => isLoadingHistory = false);
-    }
+    _history.restoreFromCache(prefs);
 
     final cachedNotifRaw = prefs.getString(PanelCacheKeys.notifications(_panel.id));
     if (cachedNotifRaw != null && mounted) {
@@ -501,122 +452,21 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
 
   Future<void> _saveSettings() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      'chartConfigs',
-      jsonEncode(chartConfigs.map((e) => e.toJson()).toList()),
-    );
-    await prefs.setString(
-      'historyChartConfigs',
-      jsonEncode(historyChartConfigs.map((e) => e.toJson()).toList()),
-    );
-    // Bildirim Ayarları
-    await prefs.setBool('notifyPowerDrop', notifyPowerDrop);
-    await prefs.setBool('notifyConnectivity', notifyConnectivity);
-    await prefs.setBool('notifyFirebaseDelay', notifyFirebaseDelay);
-    await prefs.setBool('notifyPanelKritik', notifyPanelKritik);
-    await prefs.setBool('notifyPanelUyari', notifyPanelUyari);
-    await prefs.setBool('notifyGerilimDusuk', notifyGerilimDusuk);
-    await prefs.setBool('notifyGerilimYuksek', notifyGerilimYuksek);
-    await prefs.setBool('notifyUretimDurdu', notifyUretimDurdu);
-    await prefs.setBool('notifyKusPisleme', notifyKusPisleme);
-    await prefs.setBool('notifyTozPisleme', notifyTozPisleme);
+    await _settings.save(prefs);
     _updateCacheSize();
   }
 
   Future<void> _loadSettings() async {
     final prefs = await SharedPreferences.getInstance();
-    final savedCharts = prefs.getString('chartConfigs');
-    final savedHistory = prefs.getString('historyChartConfigs');
-
-    setState(() {
-      // Bildirim Ayarları
-      notifyPowerDrop = prefs.getBool('notifyPowerDrop') ?? true;
-      notifyConnectivity = prefs.getBool('notifyConnectivity') ?? true;
-      notifyFirebaseDelay = prefs.getBool('notifyFirebaseDelay') ?? true;
-      notifyPanelKritik = prefs.getBool('notifyPanelKritik') ?? true;
-      notifyPanelUyari = prefs.getBool('notifyPanelUyari') ?? true;
-      notifyGerilimDusuk = prefs.getBool('notifyGerilimDusuk') ?? true;
-      notifyGerilimYuksek = prefs.getBool('notifyGerilimYuksek') ?? true;
-      notifyUretimDurdu = prefs.getBool('notifyUretimDurdu') ?? true;
-      notifyKusPisleme = prefs.getBool('notifyKusPisleme') ?? true;
-      notifyTozPisleme = prefs.getBool('notifyTozPisleme') ?? true;
-
-      if (savedCharts != null) {
-        try {
-          chartConfigs = (jsonDecode(savedCharts) as List)
-              .map((e) => ChartConfig.fromJson(e as Map<String, dynamic>))
-              .toList();
-        } catch (e) {
-          // Format uyumsuz ise cache'i temizle ve varsayılan değere dön
-          prefs.remove('chartConfigs');
-          chartConfigs = [
-            ChartConfig(xParameter: 'Zaman', y1Parameter: 'Güç', y1Color: const Color(0xFF00897B))
-          ];
-        }
-      } else {
-        chartConfigs = [
-          ChartConfig(xParameter: 'Zaman', y1Parameter: 'Güç', y1Color: const Color(0xFF00897B))
-        ];
-      }
-
-      if (savedHistory != null) {
-        try {
-          historyChartConfigs = (jsonDecode(savedHistory) as List)
-              .map((e) => ChartConfig.fromJson(e as Map<String, dynamic>))
-              .toList();
-        } catch (e) {
-          // Format uyumsuz ise cache'i temizle ve varsayılan değere dön
-          prefs.remove('historyChartConfigs');
-          historyChartConfigs = [
-            ChartConfig(xParameter: 'Zaman', y1Parameter: 'Güç', y1Color: const Color(0xFF00897B))
-          ];
-        }
-      } else {
-        historyChartConfigs = [
-          ChartConfig(xParameter: 'Zaman', y1Parameter: 'Güç', y1Color: const Color(0xFF00897B))
-        ];
-      }
-    });
-
-    if (chartConfigs.isNotEmpty) {
-      Duration maxWin = const Duration(hours: 1);
-      for (final c in chartConfigs) {
-        if (c.windowDuration > maxWin) maxWin = c.windowDuration;
-      }
-      _liveSeriesService.setWindow(maxWin);
-    }
-
+    await _settings.load(prefs);
+    _liveSeriesService.setWindow(_settings.maxLiveWindow);
     _updateCacheSize();
   }
 
   Future<void> _updateCacheSize() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      int totalBytes = 0;
-      for (String key in prefs.getKeys()) {
-        final value = prefs.get(key);
-        if (value is String) {
-          totalBytes += value.length; // Karakter sayısı bazlı yaklaşık boyut
-        } else if (value is List<String>) {
-          for (var s in value) {
-            totalBytes += s.length;
-          }
-        } else {
-          totalBytes += 8; // int, double, bool için sabit pay
-        }
-      }
-
-      if (mounted) {
-        setState(() {
-          if (totalBytes < 1024) {
-            cacheSizeStr = '$totalBytes B';
-          } else if (totalBytes < 1024 * 1024) {
-            cacheSizeStr = '${(totalBytes / 1024).toStringAsFixed(1)} KB';
-          } else {
-            cacheSizeStr = '${(totalBytes / (1024 * 1024)).toStringAsFixed(1)} MB';
-          }
-        });
-      }
+      if (mounted) setState(() => cacheSizeStr = formatCacheSize(prefs));
     } catch (_) {}
   }
 
@@ -732,76 +582,20 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
     }
   }
 
-  Future<void> _loadHistoryData(DateTime date) async {
-    setState(() {
-      selectedDate = date;
-      isLoadingHistory = true;
-      historyErrorMessage = null;
-      historyIntervalData = [];
-    });
-
-    try {
-      final startOfDay = DateTime(date.year, date.month, date.day, 0, 0, 0);
-      final endOfDay = DateTime(date.year, date.month, date.day, 23, 59, 59);
-      
-      // Sorgu değeri veritabanındaki zaman_damgasi tipine göre otomatik seçilir.
-      // Tip henüz tespit edilmemişse önce tespit et.
-      if (_repository.dbUsesIntTimestamp == null) await _repository.detectTimestampType();
-      if (!mounted) return;
-
-      final snapshot = await _panelPaths
-          .dakikalikRef(FirebaseFirestore.instance)
-          .where('zaman_damgasi', isGreaterThanOrEqualTo: _repository.getZdQueryValue(startOfDay))
-          .where('zaman_damgasi', isLessThanOrEqualTo: _repository.getZdQueryValue(endOfDay))
-          .orderBy('zaman_damgasi')
-          .get();
-      if (!mounted) return;
-
-      int skippedCount = 0;
-      final List<SolarData> rawData = [];
-      for (final doc in snapshot.docs) {
-        final data = SolarData.fromJsonOrNull(doc.data());
-        if (data != null) {
-          rawData.add(data);
-        } else {
-          skippedCount++;
-        }
-      }
-      if (skippedCount > 0) {
-        debugPrint('_loadHistoryData: $skippedCount geçersiz zaman damgalı kayıt atlandı.');
-      }
-
-      final List<SolarData?> intervalData = ChartUtils.buildDailyIntervals(date, rawData);
-
-      if (mounted) {
-        setState(() {
-          historyIntervalData = intervalData;
-          isLoadingHistory = false;
-        });
-        _saveDataToCache();
-      }
-    } catch (e) {
-      String msg = e.toString();
-      // Firestore index hatası kontrolü
-      if (msg.contains('FAILED_PRECONDITION')) {
-        msg = 'Firestore index gerekebilir. Firebase Console’daki hata linkinden index oluşturun.';
-      }
-      if (mounted) {
-        setState(() {
-          isLoadingHistory = false;
-          historyErrorMessage = msg;
-        });
-      }
-    }
+  Future<void> _loadHistory(DateTime date) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    await _history.load(date, cache: prefs);
+    _updateCacheSize();
   }
 
   Future<void> _selectDate() async {
     final DateTime now = DateTime.now();
-    final DateTime firstDate = now.subtract(const Duration(days: 60));
+    final DateTime firstDate = now.subtract(HistoryController.kMaxLookback);
 
     final DateTime? picked = await showDatePicker(
       context: context,
-      initialDate: selectedDate,
+      initialDate: _history.selectedDate,
       firstDate: firstDate,
       lastDate: now,
       builder: (context, child) {
@@ -817,12 +611,8 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
     );
     if (!mounted) return;
 
-    if (picked != null) {
-      if (picked.year != selectedDate.year || 
-          picked.month != selectedDate.month || 
-          picked.day != selectedDate.day) {
-        await _loadHistoryData(picked);
-      }
+    if (picked != null && !HistoryController.isSameDay(picked, _history.selectedDate)) {
+      await _loadHistory(picked);
     }
   }
 
@@ -1258,7 +1048,6 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
     await clearAllCachedData(prefs);
     setState(() {
       history = [];
-      historyIntervalData = [];
       latestEnerjiKwh = null;
       latestEnerjiBucket = null;
       _lastDocEnerji = null;
@@ -1266,6 +1055,7 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
       _dbNotifications = [];
       _dismissedNotificationIds.clear();
     });
+    _history.clear();
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Cache ve kayıtlı veriler temizlendi.')),
@@ -1275,14 +1065,7 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
   }
 
   Future<void> _resetCharts() async {
-    setState(() {
-      chartConfigs = [
-        ChartConfig(xParameter: 'Zaman', y1Parameter: 'Güç', y1Color: const Color(0xFF00897B))
-      ];
-      historyChartConfigs = [
-        ChartConfig(xParameter: 'Zaman', y1Parameter: 'Güç', y1Color: const Color(0xFF00897B))
-      ];
-    });
+    _settings.resetCharts();
     await _saveSettings();
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -1292,29 +1075,8 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
   }
 
   void _onNotificationSettingChanged(String key, bool value) {
-    setState(() {
-      switch (key) {
-        case 'notifyPowerDrop':
-          notifyPowerDrop = value;
-          break;
-        case 'notifyConnectivity':
-          notifyConnectivity = value;
-          break;
-        case 'notifyFirebaseDelay':
-          notifyFirebaseDelay = value;
-          break;
-        case 'notifyUretimDurdu':
-          notifyUretimDurdu = value;
-          break;
-        case 'notifyKusPisleme':
-          notifyKusPisleme = value;
-          break;
-        case 'notifyTozPisleme':
-          notifyTozPisleme = value;
-          break;
-      }
-      _saveSettings();
-    });
+    _settings.setNotify(key, value);
+    _saveSettings();
   }
 
   void _onThemeChanged(bool value) async {
@@ -1327,12 +1089,12 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
     return SettingsTab(
       isDark: Theme.of(context).brightness == Brightness.dark,
       onThemeChanged: _onThemeChanged,
-      notifyPowerDrop: notifyPowerDrop,
-      notifyConnectivity: notifyConnectivity,
-      notifyFirebaseDelay: notifyFirebaseDelay,
-      notifyUretimDurdu: notifyUretimDurdu,
-      notifyKusPisleme: notifyKusPisleme,
-      notifyTozPisleme: notifyTozPisleme,
+      notifyPowerDrop: _settings.notify('notifyPowerDrop'),
+      notifyConnectivity: _settings.notify('notifyConnectivity'),
+      notifyFirebaseDelay: _settings.notify('notifyFirebaseDelay'),
+      notifyUretimDurdu: _settings.notify('notifyUretimDurdu'),
+      notifyKusPisleme: _settings.notify('notifyKusPisleme'),
+      notifyTozPisleme: _settings.notify('notifyTozPisleme'),
       onNotifyChanged: _onNotificationSettingChanged,
       onClearCache: _clearCache,
       cacheSizeStr: cacheSizeStr,
@@ -1355,7 +1117,7 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
         latitude: _panel.konumEnlem, longitude: _panel.konumBoylam);
 
     // 1. Internet Warning (Yerel bağlantı kontrolü)
-    if (isOffline && notifyConnectivity) {
+    if (isOffline && _settings.notify('notifyConnectivity')) {
       warningWidgets.add(_warningBanner(
         icon: Icons.wifi_off_rounded,
         title: 'İnternet bağlantısı kesildi.',
@@ -1384,20 +1146,20 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
       }
 
       // Bildirim ayarlarına göre filtreleme
-      if (!notifyPowerDrop && (kategori == 'guc_kaybi' || kategori == 'guc_dususu')) {
+      if (!_settings.notify('notifyPowerDrop') && (kategori == 'guc_kaybi' || kategori == 'guc_dususu')) {
         continue;
       }
-      if (!notifyFirebaseDelay && (kategori == 'firebase_gecikmesi' || kategori == 'firebase')) {
+      if (!_settings.notify('notifyFirebaseDelay') && (kategori == 'firebase_gecikmesi' || kategori == 'firebase')) {
         continue;
       }
-      if (!notifyPanelKritik && kategori == 'panel_kritik') continue;
-      if (!notifyPanelUyari && kategori == 'panel_uyari') continue;
-      if (!notifyGerilimDusuk && kategori == 'gerilim_dusuk') continue;
-      if (!notifyGerilimYuksek && kategori == 'gerilim_yuksek') continue;
-      if (!notifyUretimDurdu && kategori == 'uretim_durdu') continue;
-      if (!notifyKusPisleme && kategori == 'kus_pisleme') continue;
-      if (!notifyTozPisleme && kategori == 'toz_pisleme') continue;
-      if (!notifyConnectivity && (kategori == 'baglanti' || kategori == 'baglanti_kesintisi')) {
+      if (!_settings.notify('notifyPanelKritik') && kategori == 'panel_kritik') continue;
+      if (!_settings.notify('notifyPanelUyari') && kategori == 'panel_uyari') continue;
+      if (!_settings.notify('notifyGerilimDusuk') && kategori == 'gerilim_dusuk') continue;
+      if (!_settings.notify('notifyGerilimYuksek') && kategori == 'gerilim_yuksek') continue;
+      if (!_settings.notify('notifyUretimDurdu') && kategori == 'uretim_durdu') continue;
+      if (!_settings.notify('notifyKusPisleme') && kategori == 'kus_pisleme') continue;
+      if (!_settings.notify('notifyTozPisleme') && kategori == 'toz_pisleme') continue;
+      if (!_settings.notify('notifyConnectivity') && (kategori == 'baglanti' || kategori == 'baglanti_kesintisi')) {
         continue;
       }
 
@@ -1457,7 +1219,7 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
       return (k == 'firebase_gecikmesi' || k == 'firebase') && !okundu && !(id != null && _dismissedNotificationIds.contains(id));
     });
 
-    if (stale && notifyFirebaseDelay && !isOffline && !hasDbDelayNotice && latestData != null) {
+    if (stale && _settings.notify('notifyFirebaseDelay') && !isOffline && !hasDbDelayNotice && latestData != null) {
       final delay = now.difference(latestData.time);
       warningWidgets.add(_warningBanner(
         icon: Icons.timer_off_rounded,
@@ -1740,28 +1502,19 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
 
   Widget _chartDashboard() {
     return ChartsTab(
-      chartConfigs: chartConfigs,
+      chartConfigs: _settings.chartConfigs,
       liveService: _liveSeriesService,
       isVisible: selectedPage == 1,
       onAddChart: () {
-        setState(() {
-          chartConfigs.add(ChartConfig(
-            xParameter: 'Zaman',
-            y1Parameter: 'Güç',
-            y1Color: const Color(0xFF00897B),
-            timeWindow: '1sa',
-          ));
-        });
+        _settings.addLiveChart();
         _saveSettings();
       },
       onRemoveChart: (index) {
-        setState(() {
-          chartConfigs.removeAt(index);
-        });
+        _settings.removeLiveChart(index);
         _saveSettings();
       },
       onConfigChanged: (index, config) {
-        setState(() {});
+        _settings.chartsChanged();
         _saveSettings();
       },
       onWindowChanged: (_) => _saveSettings(),
@@ -1770,47 +1523,26 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
 
   Widget _historyDashboard() {
     return HistoryTab(
-      selectedDate: selectedDate,
-      historyIntervalData: historyIntervalData,
-      isLoadingHistory: isLoadingHistory,
-      historyErrorMessage: historyErrorMessage,
-      historyChartConfigs: historyChartConfigs,
+      selectedDate: _history.selectedDate,
+      historyIntervalData: _history.intervalData,
+      isLoadingHistory: _history.isLoading,
+      historyErrorMessage: _history.errorMessage,
+      historyChartConfigs: _settings.historyChartConfigs,
       onDateTap: _selectDate,
       onAddChart: () {
-        setState(() {
-          historyChartConfigs.add(ChartConfig(
-            xParameter: 'Zaman',
-            y1Parameter: 'Güç',
-            y1Color: const Color(0xFF00897B),
-          ));
-        });
+        _settings.addHistoryChart();
         _saveSettings();
       },
       onRemoveChart: (index) {
-        setState(() {
-          historyChartConfigs.removeAt(index);
-        });
+        _settings.removeHistoryChart(index);
         _saveSettings();
       },
       onChartConfigChanged: (index, config) {
-        setState(() {});
+        _settings.chartsChanged();
         _saveSettings();
       },
-      onRetry: () => _loadHistoryData(selectedDate),
+      onRetry: () => _loadHistory(_history.selectedDate),
     );
-  }
-
-
-
-
-
-
-
-  String _formatDateOnly(DateTime date) {
-    final day = date.day.toString().padLeft(2, '0');
-    final month = date.month.toString().padLeft(2, '0');
-    final year = date.year.toString();
-    return '$day.$month.$year';
   }
 
   String _formatDateTime(DateTime time) {
@@ -1825,48 +1557,48 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
   // ---- RAPORLAR SAYFASI ----
 
   Widget _reportsPage() {
+    final r = _reports;
     return ReportsTab(
-      selectedReportType: selectedReportType,
-      reportYear: reportYear,
-      reportMonth: reportMonth,
-      selectedSeason: selectedSeason,
-      totalPowerReport: totalPowerReport,
-      totalEnergyReport: totalEnergyReport,
-      totalIncomeReport: totalIncomeReport,
-      isCalculatingReport: isCalculatingReport,
-      reportErrorMessage: reportErrorMessage,
-      reportHasData: reportHasData,
-      reportLimitReached: reportLimitReached,
-      excelStartDate: excelStartDate,
-      excelEndDate: excelEndDate,
-      isExportingExcel: isExportingExcel,
-      excelErrorMessage: excelErrorMessage,
-      onReportTypeChanged: (type) => setState(() => selectedReportType = type),
-      onYearChanged: (val) {
-        setState(() {
-          reportYear = int.parse(val);
-          final now = DateTime.now();
-          if (reportYear == now.year) {
-            if (reportMonth > now.month) reportMonth = now.month;
-            int curS = seasons.indexOf(_getCurrentSeason());
-            if (seasons.indexOf(selectedSeason) > curS) selectedSeason = seasons[curS];
-          }
-        });
-      },
-      onMonthChanged: (val) => setState(() => reportMonth = months.indexOf(val) + 1),
-      onSeasonChanged: (val) => setState(() => selectedSeason = val),
-      onCalculate: () => _calculateReport(),
-      onDownloadPdf: () => _downloadPdfReport(),
-      onExportExcel: () => _exportToExcel(),
+      selectedReportType: r.reportType,
+      reportYear: r.year,
+      reportMonth: r.month,
+      selectedSeason: r.season,
+      totalPowerReport: r.avgPower,
+      totalEnergyReport: r.totalEnergy,
+      totalIncomeReport: r.totalIncome,
+      isCalculatingReport: r.isCalculating,
+      reportErrorMessage: r.errorMessage,
+      reportHasData: r.hasData,
+      reportLimitReached: r.limitReached,
+      excelStartDate: r.excelStart,
+      excelEndDate: r.excelEnd,
+      isExportingExcel: r.isExportingExcel,
+      excelErrorMessage: r.excelErrorMessage,
+      onReportTypeChanged: r.setReportType,
+      onYearChanged: (val) => r.setYear(int.parse(val)),
+      onMonthChanged: (val) => r.setMonth(kMonths.indexOf(val) + 1),
+      onSeasonChanged: r.setSeason,
+      onCalculate: _calculateReport,
+      onDownloadPdf: _downloadPdfReport,
+      onExportExcel: _exportToExcel,
       onPickExcelStartDate: () => _selectExcelDate(true),
       onPickExcelEndDate: () => _selectExcelDate(false),
     );
   }
 
+  void _showSnack(String message, {Color? color, Duration? duration}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(message),
+      backgroundColor: color,
+      duration: duration ?? const Duration(seconds: 4),
+    ));
+  }
+
   Future<void> _selectExcelDate(bool isStart) async {
     final DateTime? picked = await showDatePicker(
       context: context,
-      initialDate: isStart ? excelStartDate : excelEndDate,
+      initialDate: isStart ? _reports.excelStart : _reports.excelEnd,
       firstDate: DateTime(2020),
       lastDate: DateTime.now(),
       builder: (context, child) {
@@ -1880,251 +1612,79 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
         );
       },
     );
-    if (!mounted) return;
-    if (picked != null) {
-      setState(() {
-        if (isStart) {
-          excelStartDate = picked;
-          if (excelEndDate.isBefore(excelStartDate)) excelEndDate = excelStartDate;
-        } else {
-          excelEndDate = picked;
-          if (excelStartDate.isAfter(excelEndDate)) excelStartDate = excelEndDate;
-        }
-      });
-    }
+    if (!mounted || picked == null) return;
+    isStart ? _reports.setExcelStart(picked) : _reports.setExcelEnd(picked);
   }
 
+  /// Dosyayı web'de indirir/yazdırır, mobil/masaüstünde belgeler klasörüne kaydedip açar.
+  Future<void> _saveAndOpen(List<int> bytes, String fileName, {required bool isPdf}) async {
+    if (kIsWeb) {
+      if (isPdf) {
+        await Printing.layoutPdf(
+          onLayout: (PdfPageFormat format) async => Uint8List.fromList(bytes),
+          name: fileName,
+        );
+      } else {
+        Excel.decodeBytes(bytes).save(fileName: fileName);
+      }
+      return;
+    }
+    final dir = await getApplicationDocumentsDirectory();
+    final file = File('${dir.path}/$fileName');
+    await file.writeAsBytes(bytes);
+    await OpenFilex.open(file.path);
+  }
 
   Future<void> _exportToExcel() async {
-    setState(() {
-      isExportingExcel = true;
-      excelErrorMessage = null;
-    });
-
+    final export = await _reports.buildExcel();
+    if (export == null) return;
     try {
-      final start = DateTime(excelStartDate.year, excelStartDate.month, excelStartDate.day, 0, 0, 0);
-      final end = DateTime(excelEndDate.year, excelEndDate.month, excelEndDate.day, 23, 59, 59);
-
-      // Tip henüz tespit edilmemişse önce tespit et.
-      if (_repository.dbUsesIntTimestamp == null) await _repository.detectTimestampType();
-
-      final snapshot = await _panelPaths
-          .dakikalikRef(FirebaseFirestore.instance)
-          .where('zaman_damgasi', isGreaterThanOrEqualTo: _repository.getZdQueryValue(start))
-          .where('zaman_damgasi', isLessThanOrEqualTo: _repository.getZdQueryValue(end))
-          .orderBy('zaman_damgasi')
-          .get();
-
-      if (snapshot.docs.isEmpty) {
-        if (!mounted) return;
-        setState(() {
-          isExportingExcel = false;
-          excelErrorMessage = 'Seçilen tarih aralığında veri bulunamadı.';
-        });
-        return;
+      await _saveAndOpen(export.bytes, export.fileName, isPdf: false);
+      if (export.limitReached) {
+        _showSnack(
+          'Kayıt sınırına ulaşıldı; dosya seçilen aralığın yalnızca bir kısmını içeriyor. Daha kısa bir aralık seçin.',
+          color: Colors.orange,
+        );
+      } else if (kIsWeb) {
+        _showSnack('Excel dosyası indirildi.');
       }
-
-      final records = snapshot.docs.map((doc) => doc.data()).toList();
-      var excel = ExportService.buildExcelDocument(records);
-      var fileBytes = excel.save();
-      if (fileBytes != null) {
-        final String fileName = 'solar_veriler_${excelStartDate.year}-${excelStartDate.month}-${excelStartDate.day}_${excelEndDate.year}-${excelEndDate.month}-${excelEndDate.day}.xlsx';
-        
-        if (kIsWeb) {
-          // Web için excel paketi save(fileName: ...) ile otomatik indirme tetikler
-          excel.save(fileName: fileName);
-          setState(() {
-            isExportingExcel = false;
-            excelErrorMessage = null;
-          });
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('Excel dosyası indirildi.')),
-            );
-          }
-          return;
-        }
-
-        // Android/Mobil için dosya sistemine kaydet ve aç
-        final directory = await getApplicationDocumentsDirectory();
-        if (!mounted) return;
-        final path = '${directory.path}/$fileName';
-        final file = File(path);
-        await file.writeAsBytes(fileBytes);
-        if (!mounted) return;
-        await OpenFilex.open(path);
-      }
-
-      if (!mounted) return;
-      setState(() => isExportingExcel = false);
     } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        isExportingExcel = false;
-        excelErrorMessage = 'Excel oluşturulurken hata: ${e.toString()}';
-      });
+      _showSnack('Excel kaydedilemedi: $e');
     }
   }
 
   Future<void> _calculateReport() async {
-    setState(() {
-      isCalculatingReport = true;
-      reportErrorMessage = null;
-      reportHasData = true;
-      reportLimitReached = false;
-      totalPowerReport = 0;
-      totalEnergyReport = 0;
-      totalIncomeReport = 0;
-    });
-
-    try {
-      final now = DateTime.now();
-      final bool isFuture = ReportService.isPeriodInFuture(
-        reportType: selectedReportType,
-        year: reportYear,
-        month: reportMonth,
-        season: selectedSeason,
-        now: now,
-      );
-
-      if (isFuture) {
-        setState(() => isCalculatingReport = false);
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Gelecek dönemler için rapor oluşturulamaz.')),
-          );
-        }
-        return;
-      }
-
-      final dateRange = ReportService.calculateDateRange(
-        reportType: selectedReportType,
-        year: reportYear,
-        month: reportMonth,
-        season: selectedSeason,
-      );
-
-      // Önce günlük özetler okunur; yalnızca özeti olmayan günler ham veriden hesaplanır.
-      final result = await ReportService.fetchReportSummary(
-        range: dateRange,
-        now: now,
-        loadSummaries: (startKey, endKey) => ReportService.loadDailySummaries(
-          paths: _panelPaths,
-          startKey: startKey,
-          endKey: endKey,
-        ),
-        loadRaw: (start, end) => ReportService.fetchReportData(
-          repository: _repository,
-          start: start,
-          end: end,
-        ),
-      );
-
-      reportLimitReached = result.limitReached;
-
-      if (reportLimitReached && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Veri sınırına ulaşıldı, sonuçlar eksik olabilir.'),
-            backgroundColor: Colors.orange,
-            duration: Duration(seconds: 4),
-          ),
-        );
-      }
-
-      if (!result.totals.hasData) {
-        if (!mounted) return;
-        setState(() {
-          reportHasData = false;
-          totalPowerReport = 0;
-          totalEnergyReport = 0;
-          totalIncomeReport = 0;
-          isCalculatingReport = false;
-        });
-        return;
-      }
-
-      final reportSummary = result.totals.toMap(birimFiyat: _panel.gecerliBirimFiyat);
-
-      if (!mounted) return;
-      setState(() {
-        totalPowerReport = reportSummary['avgPower'] ?? 0;
-        totalEnergyReport = reportSummary['totalEnergy'] ?? 0;
-        totalIncomeReport = reportSummary['totalIncome'] ?? 0;
-        isCalculatingReport = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        isCalculatingReport = false;
-        reportErrorMessage = 'Hata: ${e.toString()}';
-      });
+    switch (await _reports.calculate()) {
+      case ReportOutcome.futurePeriod:
+        _showSnack('Gelecek dönemler için rapor oluşturulamaz.');
+      case ReportOutcome.limitReached:
+        _showSnack('Veri sınırına ulaşıldı, sonuçlar eksik olabilir.', color: Colors.orange);
+      case ReportOutcome.ok:
+      case ReportOutcome.noData:
+      case ReportOutcome.error:
+        break;
     }
   }
 
   Future<void> _downloadPdfReport() async {
     try {
-      String range = '';
-      if (selectedReportType == ReportType.aylik) {
-        range = '${months[reportMonth - 1]} $reportYear';
-      } else if (selectedReportType == ReportType.mevsimlik) {
-        range = '$selectedSeason $reportYear';
-      } else {
-        range = '$reportYear Yılı';
-      }
-
+      final r = _reports;
       final pdfBytes = await ExportService.generatePdfBytes(
-        reportType: selectedReportType,
-        periodRange: range,
-        avgPower: totalPowerReport,
-        totalEnergy: totalEnergyReport,
-        totalIncome: totalIncomeReport,
-        reportLimitReached: reportLimitReached,
+        reportType: r.reportType,
+        periodRange: r.periodLabel,
+        avgPower: r.avgPower,
+        totalEnergy: r.totalEnergy,
+        totalIncome: r.totalIncome,
+        reportLimitReached: r.limitReached,
       );
-
-      final String safeDate = DateTime.now().millisecondsSinceEpoch.toString();
-      final String safeType = ExportService.toPdfSafeString(selectedReportType).toLowerCase();
-      final String fileName = 'solar_rapor_${safeType}_$safeDate.pdf';
-
-      if (kIsWeb) {
-        await Printing.layoutPdf(
-          onLayout: (PdfPageFormat format) async => pdfBytes,
-          name: fileName,
-        );
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('PDF yazdırma / indirme başlatıldı.')),
-          );
-        }
-        return;
-      }
-
-      final dir = await getApplicationDocumentsDirectory();
-      if (!mounted) return;
-      final file = File('${dir.path}/$fileName');
-      await file.writeAsBytes(pdfBytes);
-      if (!mounted) return;
-
-      await OpenFilex.open(file.path);
-
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('PDF oluşturuldu ve açılıyor.')),
-        );
-      }
+      final String safeType = ExportService.toPdfSafeString(r.reportType).toLowerCase();
+      final String fileName = 'solar_rapor_${safeType}_${DateTime.now().millisecondsSinceEpoch}.pdf';
+      await _saveAndOpen(pdfBytes, fileName, isPdf: true);
+      _showSnack(kIsWeb ? 'PDF yazdırma / indirme başlatıldı.' : 'PDF oluşturuldu ve açılıyor.');
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('PDF oluşturulamadı: $e')),
-        );
-      }
+      _showSnack('PDF oluşturulamadı: $e');
     }
   }
-
-
-
-
-  String _getCurrentSeason() => ReportService.getCurrentSeason(DateTime.now());
 }
 
 /// Navigation bar öğelerini tutan basit yardımcı veri sınıfı.

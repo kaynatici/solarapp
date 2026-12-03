@@ -1,0 +1,208 @@
+import 'package:flutter/foundation.dart';
+
+import '../models/report_constants.dart';
+import '../services/export_service.dart';
+import '../services/report_service.dart';
+
+/// Rapor hesaplamasının sonucu; arayüz buna göre kullanıcıya mesaj gösterir.
+enum ReportOutcome { ok, noData, futurePeriod, limitReached, error }
+
+/// Excel dışa aktarma sonucu.
+class ExcelExport {
+  final List<int> bytes;
+  final String fileName;
+
+  /// Kayıt sınırına takılındıysa true (dosya eksik veri içerir).
+  final bool limitReached;
+
+  const ExcelExport({required this.bytes, required this.fileName, required this.limitReached});
+}
+
+/// Raporlar sekmesinin durumunu ve iş mantığını yönetir (UI bağımlılığı yoktur).
+///
+/// Firestore erişimi dışarıdan verilen yükleyicilerle yapılır; böylece sınıf
+/// Firebase olmadan birim testlenebilir.
+class ReportController extends ChangeNotifier {
+  /// Excel dışa aktarmada okunabilecek en fazla ham kayıt
+  /// (10 dakikalık ölçümlerle ~3 ay). Kota taşmasını önler.
+  static const int kMaxExcelRecords = 15000;
+
+  final DailySummaryLoader loadSummaries;
+  final RawRangeLoader Function({required int maxRecords}) rawLoaderFactory;
+  final double birimFiyat;
+  final DateTime Function() _clock;
+
+  ReportController({
+    required this.loadSummaries,
+    required this.rawLoaderFactory,
+    required this.birimFiyat,
+    DateTime Function()? clock,
+  }) : _clock = clock ?? DateTime.now {
+    final now = _clock();
+    _year = now.year;
+    _month = now.month;
+    _excelStart = now;
+    _excelEnd = now;
+  }
+
+  // ---- Dönem seçimi ----
+  String _reportType = ReportType.aylik;
+  late int _year;
+  late int _month;
+  String _season = SeasonType.ilkbahar;
+
+  String get reportType => _reportType;
+  int get year => _year;
+  int get month => _month;
+  String get season => _season;
+
+  void setReportType(String type) {
+    _reportType = type;
+    notifyListeners();
+  }
+
+  /// Yıl değişince, içinde bulunulan yıl seçildiyse ay ve mevsim bugünü geçmeyecek şekilde kısılır.
+  void setYear(int year) {
+    _year = year;
+    final now = _clock();
+    if (year == now.year) {
+      if (_month > now.month) _month = now.month;
+      final seasons = SeasonType.values;
+      final current = seasons.indexOf(ReportService.getCurrentSeason(now));
+      if (seasons.indexOf(_season) > current) _season = seasons[current];
+    }
+    notifyListeners();
+  }
+
+  void setMonth(int month) {
+    _month = month;
+    notifyListeners();
+  }
+
+  void setSeason(String season) {
+    _season = season;
+    notifyListeners();
+  }
+
+  /// PDF başlığında kullanılan dönem metni (ör. "Ocak 2025", "Yaz 2025", "2025 Yılı").
+  String get periodLabel {
+    if (_reportType == ReportType.aylik) return '${kMonths[_month - 1]} $_year';
+    if (_reportType == ReportType.mevsimlik) return '$_season $_year';
+    return '$_year Yılı';
+  }
+
+  // ---- Hesaplama sonucu ----
+  double avgPower = 0;
+  double totalEnergy = 0;
+  double totalIncome = 0;
+  bool isCalculating = false;
+  bool hasData = true;
+  bool limitReached = false;
+  String? errorMessage;
+
+  Future<ReportOutcome> calculate() async {
+    isCalculating = true;
+    errorMessage = null;
+    hasData = true;
+    limitReached = false;
+    avgPower = totalEnergy = totalIncome = 0;
+    notifyListeners();
+
+    try {
+      final now = _clock();
+      if (ReportService.isPeriodInFuture(
+        reportType: _reportType,
+        year: _year,
+        month: _month,
+        season: _season,
+        now: now,
+      )) {
+        return ReportOutcome.futurePeriod;
+      }
+
+      final result = await ReportService.fetchReportSummary(
+        range: ReportService.calculateDateRange(
+          reportType: _reportType,
+          year: _year,
+          month: _month,
+          season: _season,
+        ),
+        now: now,
+        loadSummaries: loadSummaries,
+        loadRaw: rawLoaderFactory(maxRecords: kMaxReportRecords),
+      );
+
+      limitReached = result.limitReached;
+      hasData = result.totals.hasData;
+      if (hasData) {
+        final summary = result.totals.toMap(birimFiyat: birimFiyat);
+        avgPower = summary['avgPower'] ?? 0;
+        totalEnergy = summary['totalEnergy'] ?? 0;
+        totalIncome = summary['totalIncome'] ?? 0;
+      }
+      if (!hasData) return ReportOutcome.noData;
+      return limitReached ? ReportOutcome.limitReached : ReportOutcome.ok;
+    } catch (e) {
+      errorMessage = 'Hata: $e';
+      return ReportOutcome.error;
+    } finally {
+      isCalculating = false;
+      notifyListeners();
+    }
+  }
+
+  // ---- Excel dışa aktarma ----
+  late DateTime _excelStart;
+  late DateTime _excelEnd;
+  bool isExportingExcel = false;
+  String? excelErrorMessage;
+
+  DateTime get excelStart => _excelStart;
+  DateTime get excelEnd => _excelEnd;
+
+  /// Başlangıç bitişten sonra olamaz; gerekirse diğer uç da kaydırılır.
+  void setExcelStart(DateTime date) {
+    _excelStart = date;
+    if (_excelEnd.isBefore(_excelStart)) _excelEnd = _excelStart;
+    notifyListeners();
+  }
+
+  void setExcelEnd(DateTime date) {
+    _excelEnd = date;
+    if (_excelStart.isAfter(_excelEnd)) _excelStart = _excelEnd;
+    notifyListeners();
+  }
+
+  String get excelFileName =>
+      'solar_veriler_${_excelStart.year}-${_excelStart.month}-${_excelStart.day}_'
+      '${_excelEnd.year}-${_excelEnd.month}-${_excelEnd.day}.xlsx';
+
+  /// Seçili aralığın ham verisinden Excel dosyası üretir. Veri yoksa ya da hata
+  /// olursa null döner ve [excelErrorMessage] doldurulur.
+  Future<ExcelExport?> buildExcel() async {
+    isExportingExcel = true;
+    excelErrorMessage = null;
+    notifyListeners();
+    try {
+      final start = DateTime(_excelStart.year, _excelStart.month, _excelStart.day);
+      final end = DateTime(_excelEnd.year, _excelEnd.month, _excelEnd.day, 23, 59, 59);
+      final result = await rawLoaderFactory(maxRecords: kMaxExcelRecords)(start, end);
+      if (result.docs.isEmpty) {
+        excelErrorMessage = 'Seçilen tarih aralığında veri bulunamadı.';
+        return null;
+      }
+      final bytes = ExportService.buildExcelDocument(result.docs).save();
+      if (bytes == null) {
+        excelErrorMessage = 'Excel dosyası oluşturulamadı.';
+        return null;
+      }
+      return ExcelExport(bytes: bytes, fileName: excelFileName, limitReached: result.limitReached);
+    } catch (e) {
+      excelErrorMessage = 'Excel oluşturulurken hata: $e';
+      return null;
+    } finally {
+      isExportingExcel = false;
+      notifyListeners();
+    }
+  }
+}
