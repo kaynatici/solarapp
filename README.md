@@ -62,6 +62,19 @@ firebase emulators:exec --only firestore --project demo-solar "cd rules-test && 
 
 Her push ve pull request'te GitHub Actions bu üç adımı otomatik çalıştırır (`.github/workflows/ci.yml`).
 
+### Bildirimler
+
+Bir uyarı `paneller/{panelId}/bildirimler` altına (eski yapıda kökteki `bildirimler`
+koleksiyonuna) eklendiğinde Cloud Function, push bildirimini **yalnızca o panelin
+yetkili üyelerinin** cihazlarına gönderir. Her cihaz girişte token'ını
+`kullanicilar/{uid}.fcmTokenlar` listesine ekler, çıkışta siler; geçersizleşen
+token'lar gönderim sırasında otomatik temizlenir.
+
+```bash
+cd functions && npm test               # birim testleri
+firebase deploy --only functions       # dağıtım (Blaze planı gerekir)
+```
+
 ### Saat dilimi
 
 Gün doğumu/batımı ve "veri gecikti / gece modu" kararları panel sahasının yerel saatine

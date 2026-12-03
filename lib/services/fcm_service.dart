@@ -68,9 +68,14 @@ class FcmService {
   final NotificationDeduplicator deduplicator;
   final NotificationService _notificationService;
   final Future<void> Function()? _setupHandler;
-  final Future<void> Function(String topic)? _topicSubscriber;
   final Future<void> Function(String topic)? _topicUnsubscriber;
   final Future<void> Function()? _tokenDeleter;
+  final Future<void> Function()? _tokenRemover;
+
+  /// Eski sürümlerin abone olduğu ortak topic. Bu topic'e gönderilen her uyarı
+  /// tüm kullanıcılara gidiyordu; artık bildirimler panel üyelerinin cihaz
+  /// token'larına doğrudan gönderilir ve bu abonelik temizlenir.
+  static const String legacyTopic = 'solar_alerts';
 
   int _generation = 0;
   bool _isInitialized = false;
@@ -91,16 +96,16 @@ class FcmService {
     NotificationDeduplicator? deduplicator,
     NotificationService? notificationService,
     Future<void> Function()? setupHandler,
-    Future<void> Function(String topic)? topicSubscriber,
     Future<void> Function(String topic)? topicUnsubscriber,
     Future<void> Function()? tokenDeleter,
+    Future<void> Function()? tokenRemover,
   })  : _onNavigate = onNavigate,
         deduplicator = deduplicator ?? NotificationDeduplicator(),
         _notificationService = notificationService ?? NotificationService(),
         _setupHandler = setupHandler,
-        _topicSubscriber = topicSubscriber,
         _topicUnsubscriber = topicUnsubscriber,
-        _tokenDeleter = tokenDeleter;
+        _tokenDeleter = tokenDeleter,
+        _tokenRemover = tokenRemover;
 
   /// Sayfa widget'ı (`SolarDashboardPage`) başlatıldığında yönlendirme callback'ini bağlar.
   /// Varsa bekleyen yönlendirmeyi tek seferlik tüketir. initState sırasında widget ağacı
@@ -252,19 +257,13 @@ class FcmService {
         });
       }
 
-      // subscribeToTopic'ten önce nesil kontrolü
-      if (_generation != setupGeneration) {
-        _cancelListeners();
-        _isInitialized = false;
-        return;
-      }
-
-      // Topic aboneliği ("solar_alerts")
-      if (_topicSubscriber != null) {
-        await _topicSubscriber('solar_alerts');
-      } else if (_setupHandler == null) {
-        await FirebaseMessaging.instance.subscribeToTopic("solar_alerts");
-        debugPrint("Solar alerts topic aboneliği başarıyla tamamlandı.");
+      // Eski ortak topic aboneliğini temizle (web'de topic API'si yoktur).
+      if (_setupHandler == null && !kIsWeb) {
+        try {
+          await FirebaseMessaging.instance.unsubscribeFromTopic(legacyTopic);
+        } catch (e) {
+          debugPrint("Eski topic aboneliği temizlenemedi (yutuldu): $e");
+        }
       }
 
       // _isInitialized = true'dan önce nesil kontrolü
@@ -297,7 +296,7 @@ class FcmService {
     // Bildirimi Firestore'da okundu: true olarak güncelle
     final String? docId = data['docId'] ?? data['id'];
     if (docId != null && docId.isNotEmpty) {
-      repository.markNotificationAsRead(docId);
+      repository.markNotificationAsRead(docId, panelId: panelId);
     }
   }
 
@@ -339,7 +338,18 @@ class FcmService {
     _isInitialized = false;
   }
 
-  /// Çıkış sırasında varsa devam eden FCM kurulumunu bekler, ardından topic aboneliğinden çıkar ve token'ı siler.
+  /// Bu cihazın token'ını kullanıcının Firestore belgesinden siler; böylece
+  /// çıkış yapılan cihaza artık bildirim gönderilmez.
+  Future<void> _removeTokenFromFirestore() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+    final token = await FirebaseMessaging.instance.getToken();
+    if (token == null) return;
+    await repository.removeFcmToken(user.uid, token);
+  }
+
+  /// Çıkış sırasında varsa devam eden FCM kurulumunu bekler, ardından token'ı
+  /// Firestore'dan ve cihazdan siler, eski topic aboneliğinden çıkar.
   Future<void> unsubscribeAndDeleteToken() async {
     if (_ongoingSetup != null) {
       try {
@@ -348,12 +358,18 @@ class FcmService {
         // Kurulum hatası yutulur; çıkış işlemi devam eder.
       }
     }
+    // Token Firestore'dan, cihazdaki token silinmeden ÖNCE kaldırılmalıdır.
+    try {
+      await (_tokenRemover ?? _removeTokenFromFirestore)();
+    } catch (e) {
+      debugPrint("FCM token Firestore'dan silinemedi (yutuldu): $e");
+    }
     if (!kIsWeb) {
       try {
         if (_topicUnsubscriber != null) {
-          await _topicUnsubscriber('solar_alerts');
+          await _topicUnsubscriber(legacyTopic);
         } else {
-          await FirebaseMessaging.instance.unsubscribeFromTopic("solar_alerts");
+          await FirebaseMessaging.instance.unsubscribeFromTopic(legacyTopic);
         }
         if (_tokenDeleter != null) {
           await _tokenDeleter();

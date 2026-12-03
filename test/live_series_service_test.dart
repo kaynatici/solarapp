@@ -65,10 +65,13 @@ class FakeSolarRepository implements SolarRepository {
       Completer<QuerySnapshot<Map<String, dynamic>>>().future;
 
   @override
-  Future<void> markNotificationAsRead(String docId) async {}
+  Future<void> markNotificationAsRead(String docId, {String? panelId}) async {}
 
   @override
   Future<void> saveFcmToken(String uid, String email, String token) async {}
+
+  @override
+  Future<void> removeFcmToken(String uid, String token) async {}
 }
 
 void main() {
