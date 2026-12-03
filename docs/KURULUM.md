@@ -176,7 +176,17 @@ powershell -ExecutionPolicy Bypass -File tools\test_cihazi.ps1
 ```
 
 Ardından uygulamada Cihaz ID `TEST-0001`, eşleştirme kodu `Test-Kodu-2468` ile kayıt
-olun. Verim uyarısını görmek için `-Kirli` ekleyin. Proje ID ve API anahtarı
+olun. Verim uyarısını görmek için `-Kirli` ekleyin.
+
+Canlı grafiği denemek için, Ctrl+C'ye basılana kadar her 10 saniyede bir ölçüm gönderen
+canlı mod (`-Gun 0` geçmişi yeniden yazmaz):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\test_cihazi.ps1 -Gun 0 -Canli
+```
+
+Gerçek cihazda grafiğin daha akıcı olması için `config.h`'de `OLCUM_ARALIGI_DK` 1 yapılabilir
+(günde ~2.900 yazma, ücretsiz kotanın içinde). Proje ID ve API anahtarı
 `lib/firebase_options.dart`'tan okunur; API anahtarı reddedilirse konsoldaki Web API
 anahtarını `-ApiKey AIza...` ile verin.
 

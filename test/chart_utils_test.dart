@@ -210,4 +210,33 @@ void main() {
       expect(negativeResult[2], closeTo(0.9, 0.000001));
     });
   });
+
+  mainEksen();
+}
+
+void mainEksen() {
+  group('Eksen ve değer biçimi', () {
+    test('niceStep yuvarlak adım verir', () {
+      expect(ChartUtils.niceStep(1.6), closeTo(0.5, 1e-12));
+      expect(ChartUtils.niceStep(0.12), closeTo(0.02, 1e-12));
+      expect(ChartUtils.niceStep(800), 200);
+      expect(ChartUtils.decimalsForStep(0.02), 2);
+      expect(ChartUtils.decimalsForStep(200), 0);
+    });
+
+    test('formatValue büyüklüğe göre ondalık seçer', () {
+      expect(ChartUtils.formatValue(0.1234), '0.123');
+      expect(ChartUtils.formatValue(1.234), '1.23');
+      expect(ChartUtils.formatValue(12.34), '12.3');
+      expect(ChartUtils.formatValue(1234.5), '1235');
+    });
+
+    test('relativeTime', () {
+      final now = DateTime(2026, 1, 1, 12);
+      expect(ChartUtils.relativeTime(now.subtract(const Duration(seconds: 2)), now), 'şimdi');
+      expect(ChartUtils.relativeTime(now.subtract(const Duration(seconds: 42)), now), '42 sn önce');
+      expect(ChartUtils.relativeTime(now.subtract(const Duration(minutes: 5)), now), '5 dk önce');
+      expect(ChartUtils.relativeTime(now.subtract(const Duration(hours: 3)), now), '3 sa önce');
+    });
+  });
 }

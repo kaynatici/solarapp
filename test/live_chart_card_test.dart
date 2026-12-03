@@ -61,4 +61,52 @@ void main() {
     // Metrik değeri gösterilmeli
     expect(find.text('Güç: '), findsOneWidget);
   });
+
+  mainCanli();
+}
+
+SolarData _olcum(DateTime t, {double guc = 1.234, double akim = 0.123}) => SolarData(
+      time: t,
+      ortamSicaklik: 20,
+      ortamNem: 50,
+      panelSicaklik: 30,
+      akim: akim,
+      gerilim: 10,
+      isinim: 600,
+      rawGuc: guc,
+    );
+
+Future<void> _pump(WidgetTester tester, LiveSeriesService service, ChartConfig config) =>
+    tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SingleChildScrollView(child: LiveChartCard(config: config, liveService: service)),
+      ),
+    ));
+
+void mainCanli() {
+  testWidgets('Küçük değerler okunur ondalıkla ve son veri zamanıyla gösterilir', (tester) async {
+    final buffer = SolarSeriesBuffer();
+    final now = DateTime.now();
+    buffer.add(_olcum(now.subtract(const Duration(seconds: 50)), guc: 1.1));
+    buffer.add(_olcum(now.subtract(const Duration(seconds: 20)), guc: 1.234));
+    await _pump(tester, LiveSeriesService(buffer: buffer),
+        ChartConfig(xParameter: 'Zaman', y1Parameter: 'Güç', timeWindow: '15dk'));
+    expect(find.text('1.23 W'), findsOneWidget);
+    expect(find.textContaining('son veri 20 sn önce'), findsOneWidget);
+    expect(find.text('+0.13'), findsOneWidget);
+  });
+
+  testWidgets('Pencerede veri yoksa son ölçüm zamanı ve genişletme düğmesi gösterilir', (tester) async {
+    final buffer = SolarSeriesBuffer();
+    buffer.add(_olcum(DateTime.now().subtract(const Duration(hours: 3))));
+    final config = ChartConfig(xParameter: 'Zaman', y1Parameter: 'Güç', timeWindow: '1sa');
+    await _pump(tester, LiveSeriesService(buffer: buffer), config);
+    expect(find.text('Son 1sa içinde ölçüm yok'), findsOneWidget);
+    expect(find.textContaining('3 sa önce'), findsWidgets);
+
+    await tester.tap(find.text('Son 24 saati göster'));
+    await tester.pump();
+    expect(config.timeWindow, '24sa');
+    expect(find.text('Son 1sa içinde ölçüm yok'), findsNothing);
+  });
 }

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 
@@ -128,6 +129,35 @@ class _LiveChartCardState extends State<LiveChartCard> with SingleTickerProvider
 
   Duration get _windowDuration => widget.config.windowDuration;
 
+  /// Yalnızca seçili penceredeki ölçümler (+ çizginin kenardan başlaması için bir önceki nokta).
+  /// Seyreltme pencere üzerinde yapılır; böylece dar pencerede ayrıntı kaybolmaz.
+  List<SolarData> _visibleSeries(List<SolarData> all) {
+    if (all.isEmpty) return all;
+    final cutoff = _currentNow.subtract(_windowDuration);
+    int lo = 0, hi = all.length;
+    while (lo < hi) {
+      final mid = (lo + hi) ~/ 2;
+      if (all[mid].time.isBefore(cutoff)) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    if (lo >= all.length) return const [];
+    return all.sublist(lo > 0 ? lo - 1 : 0);
+  }
+
+  void _selectWindow(String w) {
+    if (widget.config.timeWindow == w) return;
+    widget.config.timeWindow = w;
+    _cachedMinY = null;
+    _cachedMaxY = null;
+    widget.liveService.setWindow(widget.config.windowDuration);
+    widget.onWindowChanged?.call(w);
+    _startTickingTimer();
+    setState(() {});
+  }
+
   @override
   Widget build(BuildContext context) {
     final bool isDark = Theme.of(context).brightness == Brightness.dark;
@@ -135,10 +165,10 @@ class _LiveChartCardState extends State<LiveChartCard> with SingleTickerProvider
     final Color kTextDark = isDark ? const Color(0xFFE0E0E0) : const Color(0xFF263238);
     final Color kSubText = isDark ? const Color(0xFF9E9E9E) : const Color(0xFF757575);
 
-    final rawList = widget.liveService.series;
-    final List<SolarData> dataList = rawList.length > 300
-        ? ChartUtils.downsampleSeries(rawList, targetCount: 280)
-        : rawList;
+    final visible = _visibleSeries(widget.liveService.series);
+    final List<SolarData> dataList = visible.length > 300
+        ? ChartUtils.downsampleSeries(visible, targetCount: 280)
+        : visible;
 
     return Container(
       width: double.infinity,
@@ -297,6 +327,17 @@ class _LiveChartCardState extends State<LiveChartCard> with SingleTickerProvider
             color: badgeColor,
           ),
         ),
+        if (lastData != null) ...[
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              '· son veri ${ChartUtils.relativeTime(lastData.time, _currentNow)}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 11, color: Colors.grey),
+            ),
+          ),
+        ],
       ],
     );
   }
@@ -335,15 +376,12 @@ class _LiveChartCardState extends State<LiveChartCard> with SingleTickerProvider
                 '${widget.config.y1Parameter}: ',
                 style: TextStyle(fontSize: 13, color: kSubText, fontWeight: FontWeight.w600),
               ),
-              Text(
-                '${y1Val.toStringAsFixed(1)} ${ChartUtils.getUnit(widget.config.y1Parameter)}',
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w900,
-                  color: widget.config.y1Color,
-                ),
+              _animatedValue(
+                '${ChartUtils.formatValue(y1Val)} ${ChartUtils.getUnit(widget.config.y1Parameter)}',
+                widget.config.y1Color,
+                latest?.time,
               ),
-              if (y1Diff != null && y1Diff.abs() >= 0.05) ...[
+              if (y1Diff != null && _isVisibleChange(y1Diff, y1Val)) ...[
                 const SizedBox(width: 4),
                 Icon(
                   y1Diff >= 0 ? Icons.arrow_drop_up_rounded : Icons.arrow_drop_down_rounded,
@@ -351,7 +389,7 @@ class _LiveChartCardState extends State<LiveChartCard> with SingleTickerProvider
                   size: 20,
                 ),
                 Text(
-                  '${y1Diff >= 0 ? '+' : ''}${y1Diff.toStringAsFixed(1)}',
+                  '${y1Diff >= 0 ? '+' : ''}${y1Diff.toStringAsFixed(ChartUtils.decimalsFor(y1Val))}',
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.bold,
@@ -366,15 +404,12 @@ class _LiveChartCardState extends State<LiveChartCard> with SingleTickerProvider
                 '${widget.config.y2Parameter}: ',
                 style: TextStyle(fontSize: 13, color: kSubText, fontWeight: FontWeight.w600),
               ),
-              Text(
-                '${y2Val.toStringAsFixed(1)} ${ChartUtils.getUnit(widget.config.y2Parameter!)}',
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w900,
-                  color: widget.config.y2Color ?? Colors.blue,
-                ),
+              _animatedValue(
+                '${ChartUtils.formatValue(y2Val)} ${ChartUtils.getUnit(widget.config.y2Parameter!)}',
+                widget.config.y2Color ?? Colors.blue,
+                latest?.time,
               ),
-              if (y2Diff != null && y2Diff.abs() >= 0.05) ...[
+              if (y2Diff != null && _isVisibleChange(y2Diff, y2Val)) ...[
                 const SizedBox(width: 4),
                 Icon(
                   y2Diff >= 0 ? Icons.arrow_drop_up_rounded : Icons.arrow_drop_down_rounded,
@@ -382,7 +417,7 @@ class _LiveChartCardState extends State<LiveChartCard> with SingleTickerProvider
                   size: 20,
                 ),
                 Text(
-                  '${y2Diff >= 0 ? '+' : ''}${y2Diff.toStringAsFixed(1)}',
+                  '${y2Diff >= 0 ? '+' : ''}${y2Diff.toStringAsFixed(ChartUtils.decimalsFor(y2Val))}',
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.bold,
@@ -400,6 +435,31 @@ class _LiveChartCardState extends State<LiveChartCard> with SingleTickerProvider
     );
   }
 
+  /// Yeni ölçüm gelince değer kısa bir geçişle yenilenir.
+  Widget _animatedValue(String text, Color color, DateTime? key) {
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 350),
+      transitionBuilder: (child, anim) => FadeTransition(
+        opacity: anim,
+        child: SlideTransition(
+          position: Tween<Offset>(begin: const Offset(0, 0.4), end: Offset.zero).animate(anim),
+          child: child,
+        ),
+      ),
+      child: Text(
+        text,
+        key: ValueKey('$text-${key?.millisecondsSinceEpoch}'),
+        style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: color),
+      ),
+    );
+  }
+
+  /// Değişim gösterilen ondalık hassasiyetinde görünür mü?
+  static bool _isVisibleChange(double diff, double value) {
+    final step = 1 / math.pow(10, ChartUtils.decimalsFor(value));
+    return diff.abs() >= step;
+  }
+
   Widget _buildWindowSelector(bool isDark, Color kPrimary) {
     const windows = ['15dk', '1sa', '6sa', '24sa'];
     return Container(
@@ -413,14 +473,7 @@ class _LiveChartCardState extends State<LiveChartCard> with SingleTickerProvider
         children: windows.map((w) {
           final bool isSelected = widget.config.timeWindow == w;
           return InkWell(
-            onTap: () {
-              if (isSelected) return;
-              widget.config.timeWindow = w;
-              widget.liveService.setWindow(widget.config.windowDuration);
-              widget.onWindowChanged?.call(w);
-              _startTickingTimer();
-              setState(() {});
-            },
+            onTap: () => _selectWindow(w),
             borderRadius: BorderRadius.circular(9),
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
@@ -477,18 +530,43 @@ class _LiveChartCardState extends State<LiveChartCard> with SingleTickerProvider
     }
 
     if (dataList.isEmpty) {
+      final last = widget.liveService.latestData;
       return Center(
-        child: Text(
-          'Seçili pencerede ölçüm verisi bulunmuyor',
-          style: TextStyle(fontSize: 13, color: kSubText),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.hourglass_empty_rounded, color: kSubText, size: 32),
+            const SizedBox(height: 8),
+            Text(
+              last == null
+                  ? 'Henüz ölçüm verisi yok'
+                  : 'Son ${widget.config.timeWindow} içinde ölçüm yok',
+              style: TextStyle(fontSize: 13, color: kSubText, fontWeight: FontWeight.w600),
+            ),
+            if (last != null) ...[
+              const SizedBox(height: 4),
+              Text(
+                'Son ölçüm ${ChartUtils.relativeTime(last.time, _currentNow)} '
+                '(${ChartUtils.formatTimeOnly(last.time)})',
+                style: TextStyle(fontSize: 12, color: kSubText),
+              ),
+              if (widget.config.timeWindow != '24sa')
+                TextButton.icon(
+                  onPressed: () => _selectWindow('24sa'),
+                  icon: const Icon(Icons.zoom_out_map_rounded, size: 16),
+                  label: const Text('Son 24 saati göster'),
+                  style: TextButton.styleFrom(foregroundColor: kPrimary),
+                ),
+            ],
+          ],
         ),
       );
     }
 
     return LineChart(
       _generateLineChartData(dataList, isDark),
-      duration: const Duration(milliseconds: 100),
-      curve: Curves.linear,
+      duration: const Duration(milliseconds: 300),
+      curve: Curves.easeOut,
     );
   }
 
@@ -522,6 +600,7 @@ class _LiveChartCardState extends State<LiveChartCard> with SingleTickerProvider
     // Y Ekseni Sınırları & Histerezis
     double minY = 0.0;
     double maxY = 1.0;
+    double axisStep = 0.2;
 
     if (widget.config.isNormalized) {
       minY = 0.0;
@@ -557,6 +636,12 @@ class _LiveChartCardState extends State<LiveChartCard> with SingleTickerProvider
       minY = _cachedMinY!;
       maxY = _cachedMaxY!;
       if (maxY <= minY) maxY = minY + 10;
+      // Negatif olamayan büyüklüklerde eksen sıfırın altına inmez
+      if (dataMin >= 0 && minY < 0) minY = 0;
+      // Eksen uçları yuvarlak adımlara oturtulur (0, 0.5, 1.0, ...)
+      axisStep = ChartUtils.niceStep(maxY - minY);
+      minY = (minY / axisStep).floorToDouble() * axisStep;
+      maxY = (maxY / axisStep).ceilToDouble() * axisStep;
     }
 
     // X Ekseni Sınırları
@@ -642,9 +727,31 @@ class _LiveChartCardState extends State<LiveChartCard> with SingleTickerProvider
       if (hasY2) y2Spots.sort((a, b) => a.x.compareTo(b.x));
     }
 
-    final double yInterval = widget.config.isNormalized
-        ? 0.2
-        : ((maxY - minY) > 10 ? ((maxY - minY) / 5).ceilToDouble() : 1.0);
+    final double yInterval = axisStep;
+    final int yDecimals = widget.config.isNormalized ? 1 : ChartUtils.decimalsForStep(yInterval);
+
+    // Son ölçüm noktası vurgulanır
+    final double? lastX = isTimeX && dataList.isNotEmpty
+        ? dataList.last.time.millisecondsSinceEpoch.toDouble()
+        : null;
+    FlDotData lastDot(Color color) => FlDotData(
+          show: lastX != null,
+          checkToShowDot: (spot, bar) => spot.x == lastX,
+          getDotPainter: (spot, percent, bar, index) => FlDotCirclePainter(
+            radius: 4.5,
+            color: color,
+            strokeWidth: 4,
+            strokeColor: color.withValues(alpha: 0.25),
+          ),
+        );
+    BarAreaData area(Color color) => BarAreaData(
+          show: true,
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [color.withValues(alpha: 0.28), color.withValues(alpha: 0.0)],
+          ),
+        );
 
     return LineChartData(
       lineTouchData: LineTouchData(
@@ -686,7 +793,7 @@ class _LiveChartCardState extends State<LiveChartCard> with SingleTickerProvider
                   displayVal = isY1 ? (norm * (y1Max - y1Min) + y1Min) : (norm * (y2Max - y2Min) + y2Min);
                 }
 
-                String tooltipText = 'X: $xStr\n$param: ${displayVal.toStringAsFixed(2)} $unit';
+                String tooltipText = '$xStr\n$param: ${ChartUtils.formatValue(displayVal)} $unit';
                 if (widget.config.isNormalized) {
                   tooltipText += '\nNormalize: ${spot.y.toStringAsFixed(2)}';
                 }
@@ -711,7 +818,7 @@ class _LiveChartCardState extends State<LiveChartCard> with SingleTickerProvider
         horizontalInterval: yInterval > 0 ? yInterval : 1,
         verticalInterval: xInterval > 0 ? xInterval : 1,
         getDrawingHorizontalLine: (v) => FlLine(color: gridColor, strokeWidth: 1),
-        getDrawingVerticalLine: (v) => FlLine(color: gridColor.withValues(alpha: 0.5), strokeWidth: 1),
+        getDrawingVerticalLine: (v) => FlLine(color: gridColor, strokeWidth: 1),
       ),
       titlesData: FlTitlesData(
         topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
@@ -726,7 +833,7 @@ class _LiveChartCardState extends State<LiveChartCard> with SingleTickerProvider
               return Padding(
                 padding: const EdgeInsets.only(right: 6.0),
                 child: Text(
-                  widget.config.isNormalized ? value.toStringAsFixed(1) : value.toInt().toString(),
+                  value.toStringAsFixed(yDecimals),
                   style: TextStyle(fontSize: 10, color: axisTextColor),
                 ),
               );
@@ -740,6 +847,8 @@ class _LiveChartCardState extends State<LiveChartCard> with SingleTickerProvider
             interval: xInterval > 0 ? xInterval : 1,
             getTitlesWidget: (value, meta) {
               if (isTimeX) {
+                // Pencere kenarları yuvarlak saat değildir; komşu etiketle çakışmasın
+                if (value == meta.min || value == meta.max) return const SizedBox.shrink();
                 final dt = DateTime.fromMillisecondsSinceEpoch(value.round());
                 return Padding(
                   padding: const EdgeInsets.only(top: 6.0),
@@ -752,7 +861,7 @@ class _LiveChartCardState extends State<LiveChartCard> with SingleTickerProvider
               return Padding(
                 padding: const EdgeInsets.only(top: 6.0),
                 child: Text(
-                  value.toStringAsFixed(1),
+                  ChartUtils.formatValue(value),
                   style: TextStyle(fontSize: 10, color: axisTextColor),
                 ),
               );
@@ -772,28 +881,26 @@ class _LiveChartCardState extends State<LiveChartCard> with SingleTickerProvider
       lineBarsData: [
         LineChartBarData(
           spots: y1Spots,
-          isCurved: false,
+          isCurved: isTimeX,
+          curveSmoothness: 0.2,
+          preventCurveOverShooting: true,
           color: widget.config.y1Color,
-          barWidth: 2.2,
+          barWidth: 2.4,
           isStrokeCapRound: true,
-          dotData: const FlDotData(show: false),
-          belowBarData: BarAreaData(
-            show: true,
-            color: widget.config.y1Color.withValues(alpha: 0.12),
-          ),
+          dotData: lastDot(widget.config.y1Color),
+          belowBarData: area(widget.config.y1Color),
         ),
         if (hasY2)
           LineChartBarData(
             spots: y2Spots,
-            isCurved: false,
+            isCurved: isTimeX,
+            curveSmoothness: 0.2,
+            preventCurveOverShooting: true,
             color: widget.config.y2Color ?? Colors.blue,
-            barWidth: 2.2,
+            barWidth: 2.4,
             isStrokeCapRound: true,
-            dotData: const FlDotData(show: false),
-            belowBarData: BarAreaData(
-              show: true,
-              color: (widget.config.y2Color ?? Colors.blue).withValues(alpha: 0.12),
-            ),
+            dotData: lastDot(widget.config.y2Color ?? Colors.blue),
+            belowBarData: area(widget.config.y2Color ?? Colors.blue),
           ),
       ],
     );
