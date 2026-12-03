@@ -1,198 +1,228 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../models/report_constants.dart';
 import '../../models/solar_data.dart';
-import '../../widgets/big_stat_card.dart';
-import '../../widgets/energy_stat_card.dart';
+import '../../utils/chart_utils.dart';
+import '../../utils/live_stats.dart';
 import '../../widgets/fade_slide.dart';
-import '../../widgets/metric_card.dart';
-import '../../utils/unit_format.dart';
-import '../../widgets/system_status_card.dart';
+import '../../widgets/live/live_cards.dart';
 
-class LiveTab extends StatelessWidget {
-  final SolarData data;
+/// Anlık sayfa: durum şeridi, şu anki güç, bugünkü enerji ve gruplanmış ölçümler.
+///
+/// Tüm değerler ham (ortalamasız) ölçümlerden hesaplanır; [series] zamana göre
+/// artan sıralı olmalıdır.
+class LiveTab extends StatefulWidget {
+  final List<SolarData> series;
   final bool isOffline;
   final String? errorMessage;
-  final double? latestEnerjiKwh;
-  final DateTime? latestEnerjiBucket;
-  final List<SolarData?> history;
+  final double birimFiyat;
+  final int intervalMinutes;
   final DateTime Function()? clock;
   final double latitude;
   final double longitude;
 
   const LiveTab({
     super.key,
-    required this.data,
+    required this.series,
     this.isOffline = false,
     this.errorMessage,
-    this.latestEnerjiKwh,
-    this.latestEnerjiBucket,
-    this.history = const [],
+    this.birimFiyat = kBirimFiyat,
+    this.intervalMinutes = kMeasurementIntervalMinutes,
     this.clock,
     this.latitude = kPanelLatitude,
     this.longitude = kPanelLongitude,
   });
 
-  static int gridCount(BuildContext context) {
-    final width = MediaQuery.of(context).size.width;
-    if (width > 900) return 3;
-    if (width > 600) return 2;
-    return 1;
+  /// Ölçüm kartlarının sütun sayısı.
+  static int metricColumns(double width) => width >= 560 ? 3 : 1;
+
+  /// Durum şeridinin göstereceği durum.
+  static LiveState stateFor({
+    required SolarData? latest,
+    required DateTime now,
+    required bool isOffline,
+    required String? errorMessage,
+    double latitude = kPanelLatitude,
+    double longitude = kPanelLongitude,
+  }) {
+    if (errorMessage != null) return LiveState.error;
+    if (isOffline) return LiveState.offline;
+    if (latest == null) return LiveState.noData;
+    if (isNightMode(latest, now, latitude: latitude, longitude: longitude)) return LiveState.night;
+    if (isDataStale(latest, now, latitude: latitude, longitude: longitude)) {
+      return now.difference(latest.time) < const Duration(hours: 1) ? LiveState.delayed : LiveState.noData;
+    }
+    return LiveState.live;
   }
 
-  static double gridAspectRatio(BuildContext context) {
-    final width = MediaQuery.of(context).size.width;
-    if (width > 900) return 2.4;
-    if (width > 600) return 2.2;
-    if (width < 360) return 3.0; // Çok küçük ekranlarda daha basık kartlar
-    return 2.5;
+  @override
+  State<LiveTab> createState() => _LiveTabState();
+}
+
+class _LiveTabState extends State<LiveTab> {
+  Timer? _timer;
+
+  DateTime _now() => (widget.clock ?? DateTime.now)();
+
+  @override
+  void initState() {
+    super.initState();
+    // Yeni veri gelmese de saat dönümünde "bu saat", gece yarısı "bugün" sıfırlansın
+    _timer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    const Color kPrimary = Color(0xFF00897B);
+    final now = _now();
+    final series = widget.series;
+    final SolarData? latest = series.isEmpty ? null : series.last;
+    final interval = Duration(minutes: widget.intervalMinutes);
 
-    final guc = livePowerDisplay(data.guc);
+    final state = LiveTab.stateFor(
+      latest: latest,
+      now: now,
+      isOffline: widget.isOffline,
+      errorMessage: widget.errorMessage,
+      latitude: widget.latitude,
+      longitude: widget.longitude,
+    );
 
-    final bool isWide = MediaQuery.of(context).size.width > 600;
+    final strip = LiveStatusStrip(
+      state: state,
+      lastDataTime: latest?.time,
+      detail: widget.errorMessage,
+      clock: _now,
+    );
 
+    if (latest == null) {
+      return Column(children: [strip]);
+    }
+
+    final lastHour = LiveStats.lastWindow(series, now, const Duration(hours: 1));
+    final tolerance = interval * 1.5 > const Duration(minutes: 15) ? interval * 1.5 : const Duration(minutes: 15);
+    final ago = LiveStats.sampleAgo(series, tolerance: tolerance);
+    double? deltaOf(String p) =>
+        ago == null ? null : ChartUtils.getValue(latest, p) - ChartUtils.getValue(ago, p);
+
+    final dayStart = DateTime(now.year, now.month, now.day);
+    final hourStart = DateTime(now.year, now.month, now.day, now.hour);
+    final todayKwh = LiveStats.energyKwhBetween(series, dayStart, now, expectedInterval: interval);
+    final hourKwh = LiveStats.energyKwhBetween(series, hourStart, now, expectedInterval: interval);
+
+    Widget metric(String title, String p, int decimals) => MiniMetricCard(
+          title: title,
+          parameter: p,
+          value: ChartUtils.getValue(latest, p),
+          delta: deltaOf(p),
+          decimals: decimals,
+          lastHour: lastHour,
+          expectedInterval: interval,
+        );
+
+    final power = PowerHeroCard(
+      watts: latest.guc,
+      deltaWatts: deltaOf('Güç'),
+      lastHour: lastHour,
+      expectedInterval: interval,
+    );
+    final energy = EnergyCard(todayKwh: todayKwh, hourKwh: hourKwh, birimFiyat: widget.birimFiyat);
+
+    return LayoutBuilder(builder: (context, constraints) {
+      final w = constraints.maxWidth;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          strip,
+          const SizedBox(height: 16),
+          FadeSlide(
+            delay: const Duration(milliseconds: 100),
+            child: w >= 700
+                ? Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(flex: 3, child: power),
+                      const SizedBox(width: 16),
+                      Expanded(flex: 2, child: energy),
+                    ],
+                  )
+                : Column(children: [power, const SizedBox(height: 16), energy]),
+          ),
+          const SizedBox(height: 24),
+          FadeSlide(
+            delay: const Duration(milliseconds: 200),
+            child: _MetricGroup(
+              title: 'Panel',
+              icon: Icons.solar_power_rounded,
+              width: w,
+              children: [
+                metric('Gerilim', 'Gerilim', 2),
+                metric('Akım', 'Akım', latest.akim.abs() < 1 ? 3 : 2),
+                metric('Panel sıcaklığı', 'Panel Sıcaklığı', 1),
+              ],
+            ),
+          ),
+          const SizedBox(height: 20),
+          FadeSlide(
+            delay: const Duration(milliseconds: 300),
+            child: _MetricGroup(
+              title: 'Ortam',
+              icon: Icons.wb_sunny_outlined,
+              width: w,
+              children: [
+                metric('Işınım', 'Işınım', 0),
+                metric('Sıcaklık', 'Ortam Sıcaklığı', 1),
+                metric('Nem', 'Ortam Nemi', 0),
+              ],
+            ),
+          ),
+        ],
+      );
+    });
+  }
+}
+
+class _MetricGroup extends StatelessWidget {
+  final String title;
+  final IconData icon;
+  final double width;
+  final List<Widget> children;
+
+  const _MetricGroup({required this.title, required this.icon, required this.width, required this.children});
+
+  @override
+  Widget build(BuildContext context) {
+    const gap = 12.0;
+    final cols = LiveTab.metricColumns(width);
+    final itemW = (width - gap * (cols - 1)) / cols;
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SystemStatusCard(
-          latestData: data,
-          isOffline: isOffline,
-          errorMessage: errorMessage,
-          latitude: latitude,
-          longitude: longitude,
+        Padding(
+          padding: const EdgeInsets.only(left: 4, bottom: 10),
+          child: Row(
+            children: [
+              Icon(icon, size: 18, color: kLivePrimary),
+              const SizedBox(width: 8),
+              Text(title,
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: liveTextColor(context))),
+            ],
+          ),
         ),
-        const SizedBox(height: 24),
-        GridView.count(
-          crossAxisCount: gridCount(context),
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          crossAxisSpacing: 16,
-          mainAxisSpacing: 16,
-          childAspectRatio: gridAspectRatio(context),
-          children: [
-            FadeSlide(
-              delay: const Duration(milliseconds: 100),
-              child: MetricCard(
-                title: 'ORTAM SICAKLIĞI',
-                numericValue: data.ortamSicaklik,
-                unit: ' °C',
-                color: kPrimary,
-              ),
-            ),
-            FadeSlide(
-              delay: const Duration(milliseconds: 200),
-              child: MetricCard(
-                title: 'ORTAM NEMİ',
-                numericValue: data.ortamNem,
-                unit: ' %',
-                decimalPlaces: 0,
-                color: kPrimary,
-              ),
-            ),
-            FadeSlide(
-              delay: const Duration(milliseconds: 300),
-              child: MetricCard(
-                title: 'PANEL SICAKLIĞI',
-                numericValue: data.panelSicaklik,
-                unit: ' °C',
-                color: kPrimary,
-              ),
-            ),
-            FadeSlide(
-              delay: const Duration(milliseconds: 400),
-              child: MetricCard(
-                title: 'PANEL AKIMI',
-                numericValue: data.akim,
-                unit: ' A',
-                decimalPlaces: 2,
-                color: kPrimary,
-              ),
-            ),
-            FadeSlide(
-              delay: const Duration(milliseconds: 500),
-              child: MetricCard(
-                title: 'PANEL GERİLİMİ',
-                numericValue: data.gerilim,
-                unit: ' V',
-                decimalPlaces: 2,
-                color: kPrimary,
-              ),
-            ),
-            FadeSlide(
-              delay: const Duration(milliseconds: 600),
-              child: MetricCard(
-                title: 'IŞINIM',
-                numericValue: data.isinim,
-                unit: ' W/m²',
-                decimalPlaces: 0,
-                color: kPrimary,
-              ),
-            ),
-          ],
+        Wrap(
+          spacing: gap,
+          runSpacing: gap,
+          children: [for (final c in children) SizedBox(width: itemW, child: c)],
         ),
-        const SizedBox(height: 24),
-        isWide
-            ? Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: FadeSlide(
-                      delay: const Duration(milliseconds: 700),
-                      child: BigStatCard(
-                        label: 'ÜRETİLEN GÜÇ',
-                        numericValue: guc.value,
-                        unit: guc.unit,
-                        icon: Icons.bolt_rounded,
-                        color: kPrimary,
-                        decimalPlaces: guc.decimals,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: FadeSlide(
-                      delay: const Duration(milliseconds: 800),
-                      child: EnergyStatCard(
-                        value: latestEnerjiKwh,
-                        bucket: latestEnerjiBucket,
-                        history: history,
-                        clock: clock,
-                        color: kPrimary,
-                      ),
-                    ),
-                  ),
-                ],
-              )
-            : Column(
-                children: [
-                  FadeSlide(
-                    delay: const Duration(milliseconds: 700),
-                    child: BigStatCard(
-                      label: 'ÜRETİLEN GÜÇ',
-                      numericValue: guc.value,
-                      unit: guc.unit,
-                      icon: Icons.bolt_rounded,
-                      color: kPrimary,
-                      decimalPlaces: guc.decimals,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  FadeSlide(
-                    delay: const Duration(milliseconds: 800),
-                    child: EnergyStatCard(
-                      value: latestEnerjiKwh,
-                      bucket: latestEnerjiBucket,
-                      history: history,
-                      clock: clock,
-                      color: kPrimary,
-                    ),
-                  ),
-                ],
-              ),
       ],
     );
   }
