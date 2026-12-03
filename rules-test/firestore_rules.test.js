@@ -174,6 +174,40 @@ describe('Firestore Güvenlik Kuralları Testleri', () => {
       );
     });
 
+    it('Kullanıcı fcmTokenlar listesine token ekleyip çıkarabilir, başkasının listesine dokunamaz (çoklu cihaz akışı)', async () => {
+      const { arrayUnion, arrayRemove, deleteField } = require('firebase/firestore');
+      await testEnv.withSecurityRulesDisabled(async (adminContext) => {
+        const adminDb = adminContext.firestore();
+        await adminDb.collection('kullanicilar').doc('user_cihaz').set({
+          email: 'cihaz@test.com',
+          yetkili: true,
+          fcmToken: 'token_eski',
+        });
+        await adminDb.collection('kullanicilar').doc('user_baska').set({ yetkili: true });
+      });
+
+      const userDb = testEnv.authenticatedContext('user_cihaz').firestore();
+      const ref = userDb.collection('kullanicilar').doc('user_cihaz');
+
+      // Giriş: saveFcmToken akışı
+      await assertSucceeds(ref.set({
+        fcmTokenlar: arrayUnion('telefon_token'),
+        email: 'cihaz@test.com',
+        sonGuncelleme: new Date(),
+      }, { merge: true }));
+
+      // Çıkış: removeFcmToken akışı
+      await assertSucceeds(ref.update({
+        fcmTokenlar: arrayRemove('telefon_token'),
+        fcmToken: deleteField(),
+      }));
+
+      // Başka kullanıcının token listesine yazamaz
+      await assertFails(userDb.collection('kullanicilar').doc('user_baska').set({
+        fcmTokenlar: arrayUnion('saldirgan_token'),
+      }, { merge: true }));
+    });
+
     it('Yetkili kullanıcı set(merge) ile fcmToken, email, sonGuncelleme alanlarını mevcut belgesine yazabilir (gerçek uygulama akışı)', async () => {
       await testEnv.withSecurityRulesDisabled(async (adminContext) => {
         const adminDb = adminContext.firestore();

@@ -89,19 +89,39 @@ class SolarRepository {
         .snapshots();
   }
 
-  Future<void> markNotificationAsRead(String docId) async {
+  /// Bildirimi okundu olarak işaretler.
+  ///
+  /// [panelId] verilirse ve bu deponun paneli değilse, bildirim o panelin
+  /// koleksiyonunda aranır (başka bir panelden gelen push bildirimine
+  /// tıklandığında doğru belge güncellenir).
+  Future<void> markNotificationAsRead(String docId, {String? panelId}) async {
     if (docId.isEmpty) return;
+    final String path = (panelId == null || panelId.isEmpty || panelId == paths.panel.id)
+        ? paths.bildirimlerPath
+        : PanelPaths.bildirimlerPathFor(panelId);
     try {
-      await paths.bildirimlerRef(_firestore).doc(docId).update({'okundu': true});
-    } catch (_) {}
+      await _firestore.collection(path).doc(docId).update({'okundu': true});
+    } catch (e) {
+      debugPrint('Bildirim okundu işaretlenemedi ($path/$docId): $e');
+    }
   }
 
+  /// Cihazın FCM token'ını kullanıcının token listesine ekler (çoklu cihaz desteği).
   Future<void> saveFcmToken(String uid, String email, String token) async {
     await _firestore.collection('kullanicilar').doc(uid).set({
-      'fcmToken': token,
+      'fcmTokenlar': FieldValue.arrayUnion([token]),
       'email': email,
       'sonGuncelleme': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
+  }
+
+  /// Çıkışta bu cihazın token'ını kullanıcının listesinden siler; eski tekil
+  /// `fcmToken` alanı da temizlenir.
+  Future<void> removeFcmToken(String uid, String token) async {
+    await _firestore.collection('kullanicilar').doc(uid).update({
+      'fcmTokenlar': FieldValue.arrayRemove([token]),
+      'fcmToken': FieldValue.delete(),
+    });
   }
 
   Stream<QuerySnapshot<Map<String, dynamic>>> getMinuteStream({

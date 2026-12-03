@@ -23,6 +23,11 @@ class PanelPaths {
       ? 'bildirimler'
       : 'paneller/${panel.id}/bildirimler';
 
+  /// Yalnızca kimliği bilinen bir panelin bildirim koleksiyon yolu
+  /// (push bildirimi verisindeki `panelId` için).
+  static String bildirimlerPathFor(String panelId) =>
+      panelId == Panel.legacyId ? 'bildirimler' : 'paneller/$panelId/bildirimler';
+
   /// Dakikalık ölçüm koleksiyon referansı.
   CollectionReference<Map<String, dynamic>> dakikalikRef(FirebaseFirestore db) =>
       db.collection(dakikalikPath);

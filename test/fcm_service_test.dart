@@ -18,9 +18,12 @@ class MockSolarRepository implements SolarRepository {
   @override
   Future<bool> detectTimestampType() async => true;
 
+  final List<String?> readPanelIds = [];
+
   @override
-  Future<void> markNotificationAsRead(String docId) async {
+  Future<void> markNotificationAsRead(String docId, {String? panelId}) async {
     readDocIds.add(docId);
+    readPanelIds.add(panelId);
   }
 
   @override
@@ -548,19 +551,15 @@ void main() {
   });
 
   group('FcmService İptal Nesli ve Çıkış Bekleme Tests (Düzeltme C)', () {
-    test('kurulum sürerken cancelSubscriptions çağrılırsa topic aboneliği çağrılmaz ve isInitialized false kalır', () async {
+    test('kurulum sürerken cancelSubscriptions çağrılırsa isInitialized false kalır', () async {
       final mockRepo = MockSolarRepository();
       final setupCompleter = Completer<void>();
-      bool topicSubscribed = false;
 
       late final FcmService fcmService;
       fcmService = FcmService(
         repository: mockRepo,
         setupHandler: () async {
           await setupCompleter.future;
-        },
-        topicSubscriber: (topic) async {
-          topicSubscribed = true;
         },
       );
 
@@ -571,7 +570,6 @@ void main() {
       setupCompleter.complete();
       await setupFuture;
 
-      expect(topicSubscribed, isFalse);
       expect(fcmService.isInitialized, isFalse);
     });
 
@@ -581,6 +579,7 @@ void main() {
       bool setupCompleted = false;
       bool unsubCalled = false;
       bool tokenDeleted = false;
+      bool tokenRemoved = false;
 
       final fcmService = FcmService(
         repository: mockRepo,
@@ -591,6 +590,12 @@ void main() {
         topicUnsubscriber: (topic) async {
           expect(setupCompleted, isTrue);
           unsubCalled = true;
+        },
+        tokenRemover: () async {
+          expect(setupCompleted, isTrue);
+          // Firestore'daki token, cihazdaki token silinmeden önce kaldırılmalı
+          expect(tokenDeleted, isFalse);
+          tokenRemoved = true;
         },
         tokenDeleter: () async {
           expect(setupCompleted, isTrue);
@@ -609,7 +614,29 @@ void main() {
 
       expect(setupCompleted, isTrue);
       expect(unsubCalled, isTrue);
+      expect(tokenRemoved, isTrue);
       expect(tokenDeleted, isTrue);
+    });
+
+    test('Firestore token silme hatası çıkışı engellemez', () async {
+      bool tokenDeleted = false;
+      final fcmService = FcmService(
+        repository: MockSolarRepository(),
+        setupHandler: () async {},
+        tokenRemover: () async => throw Exception('izin hatası'),
+        topicUnsubscriber: (_) async {},
+        tokenDeleter: () async => tokenDeleted = true,
+      );
+      await fcmService.unsubscribeAndDeleteToken();
+      expect(tokenDeleted, isTrue);
+    });
+
+    test('bildirime tıklanınca okundu işareti bildirimin kendi paneline yapılır', () {
+      final mockRepo = MockSolarRepository();
+      final fcmService = FcmService(repository: mockRepo, setupHandler: () async {});
+      fcmService.handleNotificationTap({'docId': 'b1', 'panelId': 'panel_7'});
+      expect(mockRepo.readDocIds, ['b1']);
+      expect(mockRepo.readPanelIds, ['panel_7']);
     });
 
     test('kurulum hata fırlatsa bile unsubscribeAndDeleteToken hatayı yutar ve çıkışı tamamlar', () async {
@@ -626,6 +653,7 @@ void main() {
         topicUnsubscriber: (topic) async {
           unsubCalled = true;
         },
+        tokenRemover: () async {},
         tokenDeleter: () async {},
       );
 
