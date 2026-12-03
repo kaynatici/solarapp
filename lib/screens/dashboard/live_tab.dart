@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../models/report_constants.dart';
 import '../../models/solar_data.dart';
 import '../../widgets/big_stat_card.dart';
 import '../../widgets/energy_stat_card.dart';
@@ -15,6 +16,8 @@ class LiveTab extends StatelessWidget {
   final DateTime? latestEnerjiBucket;
   final List<SolarData?> history;
   final DateTime Function()? clock;
+  final double latitude;
+  final double longitude;
 
   const LiveTab({
     super.key,
@@ -25,6 +28,8 @@ class LiveTab extends StatelessWidget {
     this.latestEnerjiBucket,
     this.history = const [],
     this.clock,
+    this.latitude = kPanelLatitude,
+    this.longitude = kPanelLongitude,
   });
 
   static int gridCount(BuildContext context) {
@@ -56,6 +61,8 @@ class LiveTab extends StatelessWidget {
           latestData: data,
           isOffline: isOffline,
           errorMessage: errorMessage,
+          latitude: latitude,
+          longitude: longitude,
         ),
         const SizedBox(height: 24),
         GridView.count(

@@ -1,17 +1,76 @@
-# solar_app
+# Solar Panel Takip
 
-A new Flutter project.
+Güneş paneli sahalarından gelen ölçümleri (akım, gerilim, güç, ışınım, sıcaklık, nem)
+canlı izleyen; geçmiş verileri, dönemsel enerji/gelir raporlarını ve uyarıları gösteren
+Flutter + Firebase uygulaması.
 
-## Getting Started
+## Mimari
 
-This project is a starting point for a Flutter application.
+```
+Sensör / veri toplayıcı ──► Firestore ──► Flutter uygulaması (Android / iOS / Web / Masaüstü)
+                               │
+                               └──► Cloud Functions ──► FCM push bildirimleri
+```
 
-A few resources to get you started if this is your first Flutter project:
+| Klasör | İçerik |
+| --- | --- |
+| `lib/models/` | Veri modelleri (`SolarData`, `Panel`), sabitler, gün doğumu/batımı hesapları |
+| `lib/services/` | Firestore erişimi (`SolarRepository`, `PanelRepository`), canlı seri, rapor, dışa aktarma, FCM |
+| `lib/screens/` | Giriş, yetki kontrolü (`AuthGate`), ana panel ve sekmeleri |
+| `lib/widgets/` | Tekrar kullanılan kartlar ve grafik bileşenleri |
+| `lib/utils/` | Grafik, önbellek ve enerji hesaplama yardımcıları |
+| `functions/` | Cloud Functions (yeni uyarıda push bildirimi) |
+| `firestore.rules` | Güvenlik kuralları; testleri `rules-test/` altında |
+| `test/` | Birim ve widget testleri (`test/fixtures/` örnek ölçümler) |
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+### Firestore veri modeli
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+```
+kullanicilar/{uid}                 email, fcmToken, yetkili (yalnızca yönetici yazar)
+paneller/{panelId}                 ad, enlem, boylam, birimFiyat, olcumAraligiDk, uyeUidler[]
+  ├─ dakikalik/{doc}               ham ölçümler (zaman_damgasi, akim, gerilim, isinim, ...)
+  ├─ saatlik/{doc}                 saatlik enerji özeti (enerji_kwh)
+  └─ bildirimler/{doc}             uyarılar (okundu)
+sensorVerisi/olcumler/...          eski tek-panel yolu (eskiYol: true paneller için)
+```
+
+Bir kullanıcının uygulamayı kullanabilmesi için yöneticinin `kullanicilar/{uid}.yetkili = true`
+yapması ve kullanıcıyı en az bir panelin `uyeUidler` listesine eklemesi gerekir.
+
+## Geliştirme
+
+Gereksinimler: Flutter (stable), Node.js 22, pnpm, Java 21 (Firestore emülatörü için), `firebase-tools`.
+
+```bash
+flutter pub get
+flutter run
+```
+
+### Testler
+
+```bash
+flutter analyze
+flutter test
+```
+
+Firestore güvenlik kuralı testleri (emülatör gerektirir):
+
+```bash
+cd rules-test && pnpm install && cd ..
+firebase emulators:exec --only firestore --project demo-solar "cd rules-test && node --test firestore_rules.test.js"
+```
+
+Her push ve pull request'te GitHub Actions bu üç adımı otomatik çalıştırır (`.github/workflows/ci.yml`).
+
+### Saat dilimi
+
+Gün doğumu/batımı ve "veri gecikti / gece modu" kararları panel sahasının yerel saatine
+(`kPanelUtcOffset`, Türkiye için UTC+3) göre verilir; telefonun saat diliminden bağımsızdır.
+
+## Güvenlik notları
+
+- Gerçek veri dökümleri, `.env` dosyaları, keystore'lar ve `node_modules` repoya eklenmez
+  (bkz. `.gitignore`).
+- `lib/firebase_options.dart` ve `google-services.json` içindeki Firebase API anahtarları
+  istemci tarafında herkese açık olacak şekilde tasarlanmıştır; erişim güvenliği
+  `firestore.rules` ile sağlanır.

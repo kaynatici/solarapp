@@ -302,7 +302,13 @@ class SettingsTab extends StatelessWidget {
           ),
         ],
       ),
-      child: Column(
+      // ListTile'ların dokunma efektleri (ink splash) arka plan rengini taşıyan
+      // DecoratedBox'ın altında kalmasın diye içerik kendi Material'ına alınır.
+      child: Material(
+        type: MaterialType.transparency,
+        borderRadius: BorderRadius.circular(24),
+        clipBehavior: Clip.antiAlias,
+        child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
@@ -324,6 +330,7 @@ class SettingsTab extends StatelessWidget {
           ),
           ...children,
         ],
+        ),
       ),
     );
   }

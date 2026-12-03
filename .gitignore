@@ -60,3 +60,6 @@ ui-debug.log
 key.properties
 *_veritabani*.txt
 extracted_database*.json
+
+# Editor-specific settings (contain local paths)
+.vscode/

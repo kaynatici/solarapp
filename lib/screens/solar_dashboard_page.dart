@@ -886,8 +886,10 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
       final SolarData? latestData = history.isNotEmpty ? history.last : null;
       final DateTime now = DateTime.now();
       final Duration? delay = latestData != null ? now.difference(latestData.time) : null;
-      final bool isNight = isNightMode(latestData, now);
-      final bool isDataDelayed = isDataStale(latestData, now);
+      final bool isNight = isNightMode(latestData, now,
+          latitude: _panel.konumEnlem, longitude: _panel.konumBoylam);
+      final bool isDataDelayed = isDataStale(latestData, now,
+          latitude: _panel.konumEnlem, longitude: _panel.konumBoylam);
 
       final bool showWaitingScreen = isOffline || 
                                     errorMessage != null || 
@@ -1349,7 +1351,8 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
 
     final SolarData? latestData = history.isNotEmpty ? history.last : null;
     final DateTime now = DateTime.now();
-    final bool stale = isDataStale(latestData, now);
+    final bool stale = isDataStale(latestData, now,
+        latitude: _panel.konumEnlem, longitude: _panel.konumBoylam);
 
     // 1. Internet Warning (Yerel bağlantı kontrolü)
     if (isOffline && notifyConnectivity) {
@@ -1730,6 +1733,8 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
       latestEnerjiKwh: latestEnerjiKwh,
       latestEnerjiBucket: latestEnerjiBucket,
       history: history,
+      latitude: _panel.konumEnlem,
+      longitude: _panel.konumBoylam,
     );
   }
 
@@ -2045,7 +2050,7 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
       // Ortak enerji ve güç hesaplama fonksiyonu (10 dakikalık bloklama ile doğru kWh hesabı)
       final reportSummary = ReportService.calculateSummary(
         allDocs,
-        birimFiyat: kBirimFiyat,
+        birimFiyat: _panel.gecerliBirimFiyat,
       );
 
       if (!mounted) return;

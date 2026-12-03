@@ -7,12 +7,16 @@ class SystemStatusCard extends StatefulWidget {
   final SolarData? latestData;
   final bool isOffline;
   final String? errorMessage;
+  final double latitude;
+  final double longitude;
 
   const SystemStatusCard({
     super.key,
     required this.latestData,
     required this.isOffline,
     required this.errorMessage,
+    this.latitude = kPanelLatitude,
+    this.longitude = kPanelLongitude,
   });
 
   @override
@@ -46,8 +50,10 @@ class _SystemStatusCardState extends State<SystemStatusCard> {
     if (widget.latestData == null) return const SizedBox.shrink();
     
     final DateTime now = DateTime.now();
-    final bool night = isNightMode(widget.latestData, now);
-    final bool stale = isDataStale(widget.latestData, now);
+    final bool night = isNightMode(widget.latestData, now,
+        latitude: widget.latitude, longitude: widget.longitude);
+    final bool stale = isDataStale(widget.latestData, now,
+        latitude: widget.latitude, longitude: widget.longitude);
 
     // Firebase durumu
     String firebaseValue = 'Aktif';
