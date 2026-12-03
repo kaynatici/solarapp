@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../models/expected_production.dart' show ExpectedModel;
 import '../models/performance.dart';
 import '../models/report_constants.dart' show panelWallClock;
 import '../utils/unit_format.dart';
@@ -82,7 +83,31 @@ class PerformanceCard extends StatelessWidget {
     final today = state.todayRatio;
     final recent = state.hours.where((h) => h.ratio != null).toList();
     final shown = recent.length > 12 ? recent.sublist(recent.length - 12) : recent;
+    final low = state.lowEfficiencyRatio;
     return [
+      if (low != null) ...[
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: Colors.red.withValues(alpha: 0.1),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Row(
+            children: [
+              Icon(Icons.warning_amber_rounded, color: Colors.red.shade600),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Son ${ExpectedModel.ardisikSaat} saattir üretim beklenenin %${(low * 100).round()}\'i. '
+                  'Panel kirli, gölgede veya hizası bozuk olabilir.',
+                  style: TextStyle(color: Colors.red.shade700, fontSize: 13, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+      ],
       if (last == null)
         Text('Henüz karşılaştırılacak saat yok.', style: TextStyle(color: subColor))
       else

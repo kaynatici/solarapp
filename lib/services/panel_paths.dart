@@ -18,7 +18,7 @@ class PanelPaths {
       ? 'sensorVerisi/olcumler/saatlik'
       : 'paneller/${panel.id}/saatlik';
 
-  /// Günlük enerji özetleri koleksiyon yolu (Cloud Functions yazar).
+  /// Günlük enerji özetleri koleksiyon yolu (uygulama yazar).
   String get gunlukPath => panel.eskiYol
       ? 'sensorVerisi/olcumler/gunluk'
       : 'paneller/${panel.id}/gunluk';

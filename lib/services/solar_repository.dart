@@ -183,7 +183,7 @@ class SolarRepository {
   }
 
   /// [calculateSummaryEnergy]'nin birleştirilebilir ara sonucu. Günlük özet
-  /// belgeleri (Cloud Functions, `functions/ozet.js`) aynı alanları taşır.
+  /// belgeleri (`gunluk/{YYYY-MM-DD}`) aynı alanları taşır.
   static EnergyTotals summarizeBlocks(Iterable<Map<String, dynamic>> rawDocs) {
     int skippedCount = 0;
     int recordCount = 0;

@@ -19,7 +19,7 @@ void main() {
           .cast<Map<String, dynamic>>();
 
   group('EnergyTotals', () {
-    test('Örnek veride Cloud Functions (functions/test/ozet.test.js) ile aynı sonucu verir', () {
+    test('Örnek veride bilinen toplamı verir', () {
       final t = SolarRepository.summarizeBlocks(fixture);
       expect(t.totalEnergyKwh, closeTo(0.99936833, 1e-6));
       expect(t.avgPower, closeTo(29.98105, 1e-6));
@@ -149,6 +149,39 @@ void main() {
         loadRaw: (_, _) async => fail('okunmamalı'),
       );
       expect(result.totals.hasData, isFalse);
+    });
+
+    test('Ham veriden hesaplanan tamamlanmış günler önbelleğe yazılır; bugün ve dün yazılmaz', () async {
+      final saved = <String, EnergyTotals>{};
+      await ReportService.fetchReportSummary(
+        range: range,
+        now: trt(2025, 1, 6, 3), // 05 Ocak gece yarısından yalnızca 3 saat sonra
+        loadSummaries: (_, _) async => {
+          '2025-01-01': {'blokGucToplami': 600.0, 'blokSayisi': 2, 'kayitSayisi': 2},
+        },
+        loadRaw: (start, end) async => ReportFetchResult(docs: [
+          olcum(trt(2025, 1, 2, 12), 60),
+          olcum(trt(2025, 1, 3, 12), 120),
+          olcum(trt(2025, 1, 5, 12), 30),
+        ], limitReached: false),
+        saveSummary: (key, totals) async => saved[key] = totals,
+      );
+      expect(saved.keys.toList(), ['2025-01-02', '2025-01-03', '2025-01-04']);
+      expect(saved['2025-01-02']!.blockPowerSum, 60);
+      expect(saved['2025-01-03']!.blockPowerSum, 120);
+      expect(saved['2025-01-04']!.hasData, isFalse);
+    });
+
+    test('Kayıt sınırına takılan sorgunun günleri önbelleğe yazılmaz', () async {
+      final saved = <String>[];
+      await ReportService.fetchReportSummary(
+        range: range,
+        now: now,
+        loadSummaries: (_, _) async => {},
+        loadRaw: (_, _) async => ReportFetchResult(docs: [olcum(trt(2025, 1, 2, 12), 60)], limitReached: true),
+        saveSummary: (key, _) async => saved.add(key),
+      );
+      expect(saved, isEmpty);
     });
   });
 }

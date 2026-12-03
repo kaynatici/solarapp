@@ -6,6 +6,7 @@ import 'package:solar_app/models/panel.dart';
 import 'package:solar_app/screens/access_pending_page.dart';
 import 'package:solar_app/screens/auth_gate.dart';
 import 'package:solar_app/screens/solar_dashboard_page.dart';
+import 'package:solar_app/services/auth_service.dart';
 import 'package:solar_app/services/fcm_service.dart';
 import 'package:solar_app/services/panel_repository.dart';
 import 'package:solar_app/services/solar_repository.dart';
@@ -101,9 +102,9 @@ void main() {
     expect(mockFcm.setupFcmCallCount, equals(0));
   });
 
-  testWidgets('yetkili != true iken AccessPendingPage gösterilir; FCM kurulmaz', (WidgetTester tester) async {
+  testWidgets('yetkili alanı gerekmez: panel üyeliği olan kullanıcı panoya girer', (WidgetTester tester) async {
     final mockFcm = MockFcmService(repository: MockSolarRepository());
-    final user = MockUser(uid: 'uid_unauth', email: 'unauth@example.com');
+    final user = MockUser(uid: 'uid_member', email: 'member@solarapp.local');
 
     await tester.pumpWidget(
       MaterialApp(
@@ -111,19 +112,52 @@ void main() {
           user: user,
           panelRepository: FakePanelRepository(panelsToReturn: [legacyPanel]),
           fcmService: mockFcm,
-          userDocFetcher: (uid) async => {'email': 'unauth@example.com', 'yetkili': false},
+          userDocFetcher: (uid) async => {'email': 'member@solarapp.local'},
         ),
       ),
     );
 
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(seconds: 1));
 
-    expect(find.byType(AccessPendingPage), findsOneWidget);
-    expect(find.byType(SolarDashboardPage), findsNothing);
-    expect(mockFcm.setupFcmCallCount, equals(0));
+    expect(find.byType(SolarDashboardPage), findsOneWidget);
+    expect(mockFcm.setupFcmCallCount, equals(1));
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 1));
   });
 
-  testWidgets('yetkili == true ancak panel listesi boş iken AccessPendingPage gösterilir; FCM kurulmaz', (WidgetTester tester) async {
+  testWidgets('Üyelik değişince (kayıt/cihaz ekleme) paneller yeniden yüklenir', (WidgetTester tester) async {
+    final mockFcm = MockFcmService(repository: MockSolarRepository());
+    final repo = FakePanelRepository();
+    final user = MockUser(uid: 'uid_join', email: 'join@solarapp.local');
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AuthGate(
+          user: user,
+          panelRepository: repo,
+          fcmService: mockFcm,
+          userDocFetcher: (uid) async => {'email': 'join@solarapp.local'},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(AccessPendingPage), findsOneWidget);
+
+    repo.panelsToReturn = [legacyPanel];
+    AuthService.uyelikDegisti.value++;
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(SolarDashboardPage), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('panel listesi boş iken AccessPendingPage gösterilir; FCM kurulmaz', (WidgetTester tester) async {
     final mockFcm = MockFcmService(repository: MockSolarRepository());
     final user = MockUser(uid: 'uid_no_panel', email: 'no_panel@example.com');
 
@@ -145,7 +179,7 @@ void main() {
     expect(mockFcm.setupFcmCallCount, equals(0));
   });
 
-  testWidgets('yetkili == true VE en az bir panel varken SolarDashboardPage açılır ve FCM bir kez kurulur', (WidgetTester tester) async {
+  testWidgets('en az bir panel varken SolarDashboardPage açılır ve FCM bir kez kurulur', (WidgetTester tester) async {
     final mockFcm = MockFcmService(repository: MockSolarRepository());
     final user = MockUser(uid: 'uid_auth', email: 'auth@example.com');
 

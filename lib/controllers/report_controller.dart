@@ -29,12 +29,14 @@ class ReportController extends ChangeNotifier {
 
   final DailySummaryLoader loadSummaries;
   final RawRangeLoader Function({required int maxRecords}) rawLoaderFactory;
+  final DailySummarySaver? saveSummary;
   final double birimFiyat;
   final DateTime Function() _clock;
 
   ReportController({
     required this.loadSummaries,
     required this.rawLoaderFactory,
+    this.saveSummary,
     required this.birimFiyat,
     DateTime Function()? clock,
   }) : _clock = clock ?? DateTime.now {
@@ -130,6 +132,7 @@ class ReportController extends ChangeNotifier {
         now: now,
         loadSummaries: loadSummaries,
         loadRaw: rawLoaderFactory(maxRecords: kMaxReportRecords),
+        saveSummary: saveSummary,
       );
 
       limitReached = result.limitReached;
