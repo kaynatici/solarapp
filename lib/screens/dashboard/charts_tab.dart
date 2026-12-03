@@ -192,23 +192,20 @@ class _ChartSettingsSheetState extends State<ChartSettingsSheet> {
     final bool isDark = Theme.of(context).brightness == Brightness.dark;
     final Color titleColor = isDark ? const Color(0xFFE0E0E0) : const Color(0xFF263238);
 
-    return Container(
+    // Arka plan Material olmalı: Gelişmiş bölümündeki ListTile'lar dokunma
+    // efektlerini en yakın Material üzerine çizer (renkli Container bunu gizler).
+    return Material(
+      color: Theme.of(context).cardColor,
+      elevation: 12,
+      shadowColor: Colors.black.withValues(alpha: isDark ? 0.6 : 0.3),
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+      clipBehavior: Clip.antiAlias,
+      child: Container(
       padding: EdgeInsets.only(
         left: 24,
         right: 24,
         top: 20,
         bottom: MediaQuery.of(context).viewInsets.bottom + 28,
-      ),
-      decoration: BoxDecoration(
-        color: Theme.of(context).cardColor,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.3 : 0.1),
-            blurRadius: 20,
-            offset: const Offset(0, -5),
-          ),
-        ],
       ),
       child: SingleChildScrollView(
         child: Column(
@@ -391,6 +388,7 @@ class _ChartSettingsSheetState extends State<ChartSettingsSheet> {
             ),
           ],
         ),
+      ),
       ),
     );
   }
