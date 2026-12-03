@@ -50,7 +50,17 @@ function Post-Json($url, $govde, $token) {
     return Invoke-RestMethod -Method Post -Uri $url -Headers $h -ContentType "application/json; charset=utf-8" `
       -Body ([Text.Encoding]::UTF8.GetBytes($json))
   } catch {
-    $msg = if ($_.ErrorDetails) { $_.ErrorDetails.Message } else { $_.Exception.Message }
+    # PowerShell 5.1 hata yanıtının gövdesini ErrorDetails'e koymayabilir; akıştan okunur
+    $msg = $null
+    if ($_.ErrorDetails -and $_.ErrorDetails.Message) { $msg = $_.ErrorDetails.Message }
+    elseif ($_.Exception.Response) {
+      try {
+        $akis = $_.Exception.Response.GetResponseStream()
+        if ($akis.CanSeek) { $akis.Position = 0 }
+        $msg = (New-Object IO.StreamReader($akis)).ReadToEnd()
+      } catch {}
+    }
+    if (-not $msg) { $msg = $_.Exception.Message }
     throw "İstek başarısız ($url): $msg"
   }
 }
@@ -63,10 +73,26 @@ try {
   $r = Post-Json "$base`:signInWithPassword?key=$ApiKey" $auth $null
   Write-Host "Giriş yapıldı: $eposta"
 } catch {
-  if ("$_" -match "EMAIL_NOT_FOUND|INVALID_LOGIN_CREDENTIALS") {
+  $girisHatasi = "$_"
+  if ($girisHatasi -match "CONFIGURATION_NOT_FOUND|OPERATION_NOT_ALLOWED") {
+    throw "Firebase konsolunda Authentication > Sign-in method > Email/Password etkin değil."
+  }
+  if ($girisHatasi -match "API key not valid|API_KEY_INVALID|blocked") {
+    throw "API anahtarı reddedildi. Konsoldaki Web API anahtarını -ApiKey AIza... ile verin.`n$girisHatasi"
+  }
+  # Hesap yok (EMAIL_NOT_FOUND / INVALID_LOGIN_CREDENTIALS): oluşturulur
+  try {
     $r = Post-Json "$base`:signUp?key=$ApiKey" $auth $null
     Write-Host "Cihaz hesabı oluşturuldu: $eposta"
-  } else { throw }
+  } catch {
+    if ("$_" -match "EMAIL_EXISTS") {
+      throw "$eposta hesabı başka bir anahtarla açılmış. -Anahtar ile doğru anahtarı verin veya Authentication'dan bu kullanıcıyı silin."
+    }
+    if ("$_" -match "CONFIGURATION_NOT_FOUND|OPERATION_NOT_ALLOWED") {
+      throw "Firebase konsolunda Authentication > Sign-in method > Email/Password etkin değil."
+    }
+    throw "Giriş: $girisHatasi`nKayıt: $_"
+  }
 }
 $token = $r.idToken
 
