@@ -173,60 +173,97 @@ class SolarRepository {
     Iterable<Map<String, dynamic>> rawDocs, {
     double birimFiyat = kBirimFiyat,
   }) {
-    if (rawDocs.isEmpty) {
-      return {'avgPower': 0.0, 'totalEnergy': 0.0, 'totalIncome': 0.0};
-    }
+    return summarizeBlocks(rawDocs).toMap(birimFiyat: birimFiyat);
+  }
 
+  /// [calculateSummaryEnergy]'nin birleştirilebilir ara sonucu. Günlük özet
+  /// belgeleri (Cloud Functions, `functions/ozet.js`) aynı alanları taşır.
+  static EnergyTotals summarizeBlocks(Iterable<Map<String, dynamic>> rawDocs) {
     int skippedCount = 0;
-    final List<Map<String, dynamic>> validDocs = [];
-    final List<DateTime> validDts = [];
+    int recordCount = 0;
+    final Map<String, List<double>> groupedBlocks = {};
 
     for (final data in rawDocs) {
       final DateTime? dt = parseZdToDateTime(data['zaman_damgasi']);
-      if (dt != null) {
-        validDocs.add(data);
-        validDts.add(dt);
-      } else {
+      if (dt == null) {
         skippedCount++;
+        continue;
       }
-    }
-
-    if (skippedCount > 0) {
-      debugPrint('SolarRepository.calculateSummaryEnergy: $skippedCount geçersiz zaman damgalı kayıt atlandı.');
-    }
-
-    if (validDocs.isEmpty) {
-      return {'avgPower': 0.0, 'totalEnergy': 0.0, 'totalIncome': 0.0};
-    }
-
-    final Map<String, List<double>> groupedBlocks = {};
-
-    for (int i = 0; i < validDocs.length; i++) {
-      final data = validDocs[i];
-      final dt = validDts[i];
-      final double akim = (data['akim'] ?? 0).toDouble();
-      final double gerilim = (data['gerilim'] ?? 0).toDouble();
-      final double powerW = (data['uretim'] ?? data['guc'] ?? (akim * gerilim)).toDouble();
+      recordCount++;
+      // Güç SolarData ile aynı kurallarla okunur: farklı anahtar adları ve
+      // metin olarak saklanan sayılar ("30.05", "30,05") desteklenir.
+      final double powerW = SolarData.fromJsonOrNull(data)?.guc ?? 0.0;
 
       final String blockKey = "${dt.year}-${dt.month}-${dt.day}_${dt.hour}_${dt.minute ~/ kMeasurementIntervalMinutes}";
       groupedBlocks.putIfAbsent(blockKey, () => []).add(powerW);
     }
 
-    double sumBlockPower = 0.0;
-    double totalEnergyKwh = 0.0;
+    if (skippedCount > 0) {
+      debugPrint('SolarRepository.summarizeBlocks: $skippedCount geçersiz zaman damgalı kayıt atlandı.');
+    }
 
+    double sumBlockPower = 0.0;
     groupedBlocks.forEach((_, powers) {
-      final double blockAvgPower = powers.reduce((a, b) => a + b) / powers.length;
-      sumBlockPower += blockAvgPower;
-      totalEnergyKwh += calculateSingleRecordEnergyKwh(blockAvgPower, kMeasurementIntervalMinutes.toDouble());
+      sumBlockPower += powers.reduce((a, b) => a + b) / powers.length;
     });
 
-    final double avgPower = groupedBlocks.isNotEmpty ? (sumBlockPower / groupedBlocks.length) : 0.0;
-
-    return {
-      'avgPower': avgPower,
-      'totalEnergy': totalEnergyKwh,
-      'totalIncome': totalEnergyKwh * birimFiyat,
-    };
+    return EnergyTotals(
+      blockPowerSum: sumBlockPower,
+      blockCount: groupedBlocks.length,
+      recordCount: recordCount,
+    );
   }
+}
+
+/// Blok tabanlı enerji hesabının toplanabilir ara değerleri.
+///
+/// İki dönemin toplamı, her birinin ayrı ayrı hesaplanıp [operator +] ile
+/// birleştirilmesiyle birebir aynıdır; bu sayede günlük özetler ve ham veriden
+/// hesaplanan günler aynı rapor içinde karıştırılabilir.
+class EnergyTotals {
+  /// Blok ortalama güçlerinin toplamı (W).
+  final double blockPowerSum;
+
+  /// Veri içeren 10 dakikalık blok sayısı.
+  final int blockCount;
+
+  /// Geçerli zaman damgalı ham kayıt sayısı.
+  final int recordCount;
+
+  const EnergyTotals({
+    required this.blockPowerSum,
+    required this.blockCount,
+    required this.recordCount,
+  });
+
+  static const EnergyTotals zero = EnergyTotals(blockPowerSum: 0, blockCount: 0, recordCount: 0);
+
+  /// Günlük özet belgesinden (`gunluk/{YYYY-MM-DD}`) okur.
+  factory EnergyTotals.fromSummaryDoc(Map<String, dynamic> data) {
+    double n(dynamic v) => v is num ? v.toDouble() : 0.0;
+    return EnergyTotals(
+      blockPowerSum: n(data['blokGucToplami']),
+      blockCount: n(data['blokSayisi']).toInt(),
+      recordCount: n(data['kayitSayisi']).toInt(),
+    );
+  }
+
+  double get totalEnergyKwh =>
+      SolarRepository.calculateSingleRecordEnergyKwh(blockPowerSum, kMeasurementIntervalMinutes.toDouble());
+
+  double get avgPower => blockCount > 0 ? blockPowerSum / blockCount : 0.0;
+
+  bool get hasData => recordCount > 0;
+
+  EnergyTotals operator +(EnergyTotals other) => EnergyTotals(
+        blockPowerSum: blockPowerSum + other.blockPowerSum,
+        blockCount: blockCount + other.blockCount,
+        recordCount: recordCount + other.recordCount,
+      );
+
+  Map<String, double> toMap({double birimFiyat = kBirimFiyat}) => {
+        'avgPower': avgPower,
+        'totalEnergy': totalEnergyKwh,
+        'totalIncome': totalEnergyKwh * birimFiyat,
+      };
 }

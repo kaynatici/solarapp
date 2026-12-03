@@ -174,6 +174,26 @@ describe('Firestore Güvenlik Kuralları Testleri', () => {
       );
     });
 
+    it('Günlük özetleri yalnızca panel üyeleri okuyabilir, kimse yazamaz', async () => {
+      await testEnv.withSecurityRulesDisabled(async (adminContext) => {
+        const adminDb = adminContext.firestore();
+        await adminDb.collection('paneller').doc('panel_ozet').set({ ad: 'Ö', uyeUidler: ['uye'] });
+        await adminDb.collection('paneller').doc('panel_ozet').collection('gunluk').doc('2025-01-01').set({ enerjiKwh: 1 });
+        await adminDb.collection('sensorVerisi').doc('olcumler').collection('gunluk').doc('2025-01-01').set({ enerjiKwh: 1 });
+        await adminDb.collection('kullanicilar').doc('uye').set({ yetkili: true });
+      });
+      const uye = testEnv.authenticatedContext('uye').firestore();
+      const yabanci = testEnv.authenticatedContext('yabanci').firestore();
+      const ozet = (db) => db.collection('paneller').doc('panel_ozet').collection('gunluk').doc('2025-01-01');
+
+      await assertSucceeds(ozet(uye).get());
+      await assertFails(ozet(yabanci).get());
+      await assertFails(ozet(uye).set({ enerjiKwh: 999 }));
+      // Eski yol: yetkili kullanıcı okuyabilir, yazamaz
+      await assertSucceeds(uye.collection('sensorVerisi').doc('olcumler').collection('gunluk').doc('2025-01-01').get());
+      await assertFails(uye.collection('sensorVerisi').doc('olcumler').collection('gunluk').doc('2025-01-01').set({ x: 1 }));
+    });
+
     it('Kullanıcı fcmTokenlar listesine token ekleyip çıkarabilir, başkasının listesine dokunamaz (çoklu cihaz akışı)', async () => {
       const { arrayUnion, arrayRemove, deleteField } = require('firebase/firestore');
       await testEnv.withSecurityRulesDisabled(async (adminContext) => {

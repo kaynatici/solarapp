@@ -69,6 +69,12 @@ service cloud.firestore {
         allow write: if false;
       }
 
+      // Günlük enerji özetleri (Cloud Functions yazar; raporlar okur)
+      match /gunluk/{docId} {
+        allow read: if isMember(panelId);
+        allow write: if false;
+      }
+
       // Alt koleksiyon: bildirimler
       match /bildirimler/{docId} {
         allow read: if isMember(panelId);

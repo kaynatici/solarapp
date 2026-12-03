@@ -1997,18 +1997,6 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
         return;
       }
 
-      // Büyük sorgularda kullanıcıyı bilgilendir
-      if (selectedReportType == ReportType.yillik || selectedReportType == ReportType.mevsimlik) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Geniş dönem raporu hesaplanıyor. Lütfen bekleyin...'),
-              duration: Duration(seconds: 2),
-            ),
-          );
-        }
-      }
-
       final dateRange = ReportService.calculateDateRange(
         reportType: selectedReportType,
         year: reportYear,
@@ -2016,14 +2004,23 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
         season: selectedSeason,
       );
 
-      final fetchResult = await ReportService.fetchReportData(
-        repository: _repository,
-        start: dateRange.start,
-        end: dateRange.end,
+      // Önce günlük özetler okunur; yalnızca özeti olmayan günler ham veriden hesaplanır.
+      final result = await ReportService.fetchReportSummary(
+        range: dateRange,
+        now: now,
+        loadSummaries: (startKey, endKey) => ReportService.loadDailySummaries(
+          paths: _panelPaths,
+          startKey: startKey,
+          endKey: endKey,
+        ),
+        loadRaw: (start, end) => ReportService.fetchReportData(
+          repository: _repository,
+          start: start,
+          end: end,
+        ),
       );
 
-      final List<Map<String, dynamic>> allDocs = fetchResult.docs;
-      reportLimitReached = fetchResult.limitReached;
+      reportLimitReached = result.limitReached;
 
       if (reportLimitReached && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -2035,7 +2032,7 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
         );
       }
 
-      if (allDocs.isEmpty) {
+      if (!result.totals.hasData) {
         if (!mounted) return;
         setState(() {
           reportHasData = false;
@@ -2047,11 +2044,7 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
         return;
       }
 
-      // Ortak enerji ve güç hesaplama fonksiyonu (10 dakikalık bloklama ile doğru kWh hesabı)
-      final reportSummary = ReportService.calculateSummary(
-        allDocs,
-        birimFiyat: _panel.gecerliBirimFiyat,
-      );
+      final reportSummary = result.totals.toMap(birimFiyat: _panel.gecerliBirimFiyat);
 
       if (!mounted) return;
       setState(() {

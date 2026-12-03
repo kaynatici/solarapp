@@ -1,0 +1,154 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:solar_app/models/report_constants.dart';
+import 'package:solar_app/services/report_service.dart';
+import 'package:solar_app/services/solar_repository.dart';
+
+/// Türkiye saatiyle bir an (testler cihaz saat diliminden bağımsız).
+DateTime trt(int y, int m, int d, [int h = 0, int min = 0]) =>
+    DateTime.utc(y, m, d, h, min).subtract(kPanelUtcOffset).toLocal();
+
+Map<String, dynamic> olcum(DateTime t, double guc) =>
+    {'zaman_damgasi': t.millisecondsSinceEpoch, 'guc': guc};
+
+void main() {
+  final List<Map<String, dynamic>> fixture =
+      (jsonDecode(File('test/fixtures/olcumler_ornek.json').readAsStringSync()) as List)
+          .cast<Map<String, dynamic>>();
+
+  group('EnergyTotals', () {
+    test('Örnek veride Cloud Functions (functions/test/ozet.test.js) ile aynı sonucu verir', () {
+      final t = SolarRepository.summarizeBlocks(fixture);
+      expect(t.totalEnergyKwh, closeTo(0.99936833, 1e-6));
+      expect(t.avgPower, closeTo(29.98105, 1e-6));
+      expect(t.recordCount, 200);
+    });
+
+    test('Parçalara bölünüp toplanan sonuç, tek seferde hesaplananla aynıdır', () {
+      final whole = SolarRepository.summarizeBlocks(fixture);
+      final parts = [
+        fixture.sublist(0, 37),
+        fixture.sublist(37, 120),
+        fixture.sublist(120),
+      ].map(SolarRepository.summarizeBlocks).reduce((a, b) => a + b);
+      expect(parts.totalEnergyKwh, closeTo(whole.totalEnergyKwh, 1e-12));
+      expect(parts.avgPower, closeTo(whole.avgPower, 1e-12));
+    });
+
+    test('calculateSummaryEnergy metin olarak saklanan güç değerlerinde çökmez', () {
+      final r = SolarRepository.calculateSummaryEnergy([
+        {'zaman_damgasi': trt(2025, 6, 1, 12).millisecondsSinceEpoch, 'guc': '120,5'},
+      ]);
+      expect(r['avgPower'], closeTo(120.5, 1e-9));
+    });
+
+    test('Özet belgesinden okunur', () {
+      final t = EnergyTotals.fromSummaryDoc({'blokGucToplami': 600, 'blokSayisi': 4, 'kayitSayisi': 5});
+      expect(t.avgPower, 150);
+      expect(t.totalEnergyKwh, closeTo(0.1, 1e-12));
+      expect(t.hasData, isTrue);
+      expect(EnergyTotals.fromSummaryDoc({}).hasData, isFalse);
+    });
+  });
+
+  group('ReportService.daysInRange', () {
+    test('Ay içindeki günleri döner, bugünden sonrasını keser', () {
+      final range = ReportService.calculateDateRange(reportType: ReportType.aylik, year: 2025, month: 2);
+      expect(ReportService.daysInRange(range, trt(2025, 6, 1)).length, 28);
+      final partial = ReportService.daysInRange(range, trt(2025, 2, 10, 15));
+      expect(partial.length, 10);
+      expect(ReportService.dayKeyOf(partial.last), '2025-02-10');
+    });
+
+    test('Gün sınırı saha saatine göredir (UTC 21:30 = ertesi gün 00:30 Türkiye)', () {
+      final range = ReportService.calculateDateRange(reportType: ReportType.aylik, year: 2025, month: 3);
+      final now = DateTime.utc(2025, 3, 4, 21, 30);
+      expect(ReportService.dayKeyOf(ReportService.daysInRange(range, now).last), '2025-03-05');
+    });
+  });
+
+  group('ReportService.fetchReportSummary', () {
+    final range = ReportService.calculateDateRange(reportType: ReportType.aylik, year: 2025, month: 1);
+    final now = trt(2025, 1, 6, 14);
+
+    test('Özeti olan günleri belgeden, olmayanları ardışık gruplar halinde ham veriden hesaplar', () async {
+      final rawCalls = <List<DateTime>>[];
+      final result = await ReportService.fetchReportSummary(
+        range: range,
+        now: now,
+        loadSummaries: (startKey, endKey) async {
+          expect(startKey, '2025-01-01');
+          expect(endKey, '2025-01-06');
+          return {
+            '2025-01-01': {'blokGucToplami': 600.0, 'blokSayisi': 2, 'kayitSayisi': 2},
+            '2025-01-04': {'blokGucToplami': 0.0, 'blokSayisi': 0, 'kayitSayisi': 0},
+          };
+        },
+        loadRaw: (start, end) async {
+          rawCalls.add([start, end]);
+          // 02-03 Ocak için bir ölçüm, 05-06 Ocak için bir ölçüm döner
+          final t = start.add(const Duration(hours: 12));
+          return ReportFetchResult(docs: [olcum(t, 300)], limitReached: false);
+        },
+      );
+
+      expect(result.summaryDays, 2);
+      expect(result.rawDays, 4);
+      expect(rawCalls.length, 2, reason: '02-03 ve 05-06 Ocak ayrı ardışık gruplardır');
+      expect(rawCalls[0][0], trt(2025, 1, 2));
+      expect(rawCalls[0][1], trt(2025, 1, 4).subtract(const Duration(milliseconds: 1)));
+      expect(rawCalls[1][0], trt(2025, 1, 5));
+      expect(rawCalls[1][1], trt(2025, 1, 7).subtract(const Duration(milliseconds: 1)));
+
+      // 600 + 300 + 300 W blok toplamı, 4 blok
+      expect(result.totals.avgPower, 300);
+      expect(result.totals.totalEnergyKwh, closeTo(1200 / 6 / 1000, 1e-12));
+      expect(result.limitReached, isFalse);
+    });
+
+    test('Tüm günlerin özeti varsa ham veri hiç okunmaz', () async {
+      final result = await ReportService.fetchReportSummary(
+        range: range,
+        now: now,
+        loadSummaries: (_, __) async => {
+          for (var d = 1; d <= 6; d++)
+            '2025-01-0$d': {'blokGucToplami': 60.0, 'blokSayisi': 1, 'kayitSayisi': 1},
+        },
+        loadRaw: (_, __) async => fail('Ham veri okunmamalı'),
+      );
+      expect(result.rawDays, 0);
+      expect(result.totals.blockCount, 6);
+    });
+
+    test('Özetler okunamazsa tüm dönem ham veriden hesaplanır', () async {
+      int rawCallCount = 0;
+      final result = await ReportService.fetchReportSummary(
+        range: range,
+        now: now,
+        loadSummaries: (_, __) async => throw Exception('permission-denied'),
+        loadRaw: (start, end) async {
+          rawCallCount++;
+          expect(start, trt(2025, 1, 1));
+          return const ReportFetchResult(docs: [], limitReached: true);
+        },
+      );
+      expect(rawCallCount, 1);
+      expect(result.rawDays, 6);
+      expect(result.totals.hasData, isFalse);
+      expect(result.limitReached, isTrue);
+    });
+
+    test('Gelecekteki dönem için hiçbir şey okunmaz', () async {
+      final future = ReportService.calculateDateRange(reportType: ReportType.aylik, year: 2030, month: 1);
+      final result = await ReportService.fetchReportSummary(
+        range: future,
+        now: now,
+        loadSummaries: (_, __) async => fail('okunmamalı'),
+        loadRaw: (_, __) async => fail('okunmamalı'),
+      );
+      expect(result.totals.hasData, isFalse);
+    });
+  });
+}

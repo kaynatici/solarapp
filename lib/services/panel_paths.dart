@@ -18,6 +18,11 @@ class PanelPaths {
       ? 'sensorVerisi/olcumler/saatlik'
       : 'paneller/${panel.id}/saatlik';
 
+  /// Günlük enerji özetleri koleksiyon yolu (Cloud Functions yazar).
+  String get gunlukPath => panel.eskiYol
+      ? 'sensorVerisi/olcumler/gunluk'
+      : 'paneller/${panel.id}/gunluk';
+
   /// Bildirimler koleksiyon yolu.
   String get bildirimlerPath => panel.eskiYol
       ? 'bildirimler'
@@ -35,6 +40,10 @@ class PanelPaths {
   /// Saatlik enerji özeti koleksiyon referansı.
   CollectionReference<Map<String, dynamic>> saatlikRef(FirebaseFirestore db) =>
       db.collection(saatlikPath);
+
+  /// Günlük enerji özetleri koleksiyon referansı.
+  CollectionReference<Map<String, dynamic>> gunlukRef(FirebaseFirestore db) =>
+      db.collection(gunlukPath);
 
   /// Bildirimler koleksiyon referansı.
   CollectionReference<Map<String, dynamic>> bildirimlerRef(FirebaseFirestore db) =>

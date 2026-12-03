@@ -75,6 +75,17 @@ cd functions && npm test               # birim testleri
 firebase deploy --only functions       # dağıtım (Blaze planı gerekir)
 ```
 
+### Raporlar ve günlük özetler
+
+`gunlukOzetleriGuncelle` Cloud Function'ı 6 saatte bir her panelin tamamlanmış
+günleri için `paneller/{panelId}/gunluk/{YYYY-MM-DD}` özet belgesi yazar
+(`enerjiKwh`, `blokGucToplami`, `blokSayisi`, `kayitSayisi`). İlk dağıtımdan sonra
+geçmiş, her çalıştırmada 60 gün olmak üzere geriye doğru kendiliğinden doldurulur.
+
+Uygulama raporları önce bu özetlerden, özeti olmayan günleri (bugün, henüz
+doldurulmamış geçmiş) ham ölçümlerden hesaplar; sonuç tamamen ham veriyle yapılan
+hesapla aynıdır. Yıllık rapor ~52.000 yerine en fazla ~366 belge okur.
+
 ### Saat dilimi
 
 Gün doğumu/batımı ve "veri gecikti / gece modu" kararları panel sahasının yerel saatine

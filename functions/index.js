@@ -1,8 +1,9 @@
 const {setGlobalOptions} = require("firebase-functions");
 const {onDocumentCreated} = require("firebase-functions/v2/firestore");
+const {onSchedule} = require("firebase-functions/v2/scheduler");
 const {logger} = require("firebase-functions");
 const {initializeApp} = require("firebase-admin/app");
-const {getFirestore, FieldValue, FieldPath} = require("firebase-admin/firestore");
+const {getFirestore, FieldValue, FieldPath, Timestamp} = require("firebase-admin/firestore");
 const {getMessaging} = require("firebase-admin/messaging");
 
 const {
@@ -12,6 +13,7 @@ const {
   chunk,
   findInvalidTokens,
 } = require("./bildirim");
+const ozet = require("./ozet");
 
 // Konteyner limitleri maliyet kontrolü için belirlendi
 setGlobalOptions({maxInstances: 10});
@@ -106,5 +108,87 @@ exports.sendNotificationOnNewAlert = onDocumentCreated(
     async (event) => {
       if (!event.data) return;
       await notify(LEGACY_PANEL_ID, event.params.docId, event.data.data());
+    },
+);
+
+// ---------------------------------------------------------------------------
+// Günlük enerji özetleri
+// ---------------------------------------------------------------------------
+
+/**
+ * Ham koleksiyondaki zaman damgası biçimini ve ilk verinin gününü bulur.
+ * @param {string} rawPath
+ * @return {Promise<{toQuery: function(Date): *, firstDay: string}|null>}
+ */
+async function inspectRaw(rawPath) {
+  const snap = await db.collection(rawPath).orderBy("zaman_damgasi").limit(1).get();
+  if (snap.empty) return null;
+  const raw = snap.docs[0].get("zaman_damgasi");
+  const first = ozet.parseZd(raw);
+  if (!first) return null;
+
+  let toQuery = (d) => Timestamp.fromDate(d);
+  if (typeof raw === "number") {
+    toQuery = raw > 1e12 ? (d) => d.getTime() : (d) => Math.floor(d.getTime() / 1000);
+  }
+  return {toQuery, firstDay: ozet.dayKey(first)};
+}
+
+/**
+ * Tek bir ham koleksiyon için planlanan günlerin özetlerini yazar.
+ * @param {{rawPath: string, summaryPath: string, statePath: string}} source
+ * @param {string} today
+ */
+async function summarizeSource(source, today) {
+  const info = await inspectRaw(source.rawPath);
+  if (!info) return;
+
+  const stateRef = db.doc(source.statePath);
+  const state = await stateRef.get();
+  const lastDone = state.exists ? (state.get("ozetSonGun") || null) : null;
+
+  const days = ozet.planDays({today, firstDataDay: info.firstDay, lastDone});
+  if (days.length === 0) return;
+
+  const batch = db.batch();
+  for (const key of days) {
+    const {start, end} = ozet.dayRange(key);
+    const snap = await db.collection(source.rawPath)
+        .where("zaman_damgasi", ">=", info.toQuery(start))
+        .where("zaman_damgasi", "<", info.toQuery(end))
+        .get();
+    const summary = ozet.summarizeByDay(snap.docs.map((d) => d.data())).get(key) ||
+        {enerjiKwh: 0, blokGucToplami: 0, blokSayisi: 0, kayitSayisi: 0};
+    batch.set(db.collection(source.summaryPath).doc(key), {
+      ...summary,
+      gun: key,
+      guncellenme: FieldValue.serverTimestamp(),
+    });
+  }
+  const newest = days[days.length - 1];
+  if (!lastDone || newest > lastDone) {
+    batch.set(stateRef, {ozetSonGun: newest}, {merge: true});
+  }
+  await batch.commit();
+  logger.info("Günlük özetler yazıldı.", {kaynak: source.rawPath, gunler: days.length, ilk: days[0], son: newest});
+}
+
+/**
+ * Her 6 saatte bir: tüm paneller için tamamlanmış günlerin özetlerini yazar.
+ * İlk çalıştırmalarda geçmiş, her seferinde en fazla 60 gün olmak üzere geriye doğru doldurulur.
+ */
+exports.gunlukOzetleriGuncelle = onSchedule(
+    {schedule: "every 6 hours", timeZone: "Europe/Istanbul", timeoutSeconds: 540},
+    async () => {
+      const panels = await db.collection("paneller").get();
+      const sources = ozet.sourcesFor(panels.docs.map((d) => ({id: d.id, eskiYol: d.get("eskiYol") === true})));
+      const today = ozet.dayKey(new Date());
+      for (const source of sources) {
+        try {
+          await summarizeSource(source, today);
+        } catch (e) {
+          logger.error("Özet hesaplanamadı", {kaynak: source.rawPath, error: e.message});
+        }
+      }
     },
 );
