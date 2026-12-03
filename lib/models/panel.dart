@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'report_constants.dart' show kBirimFiyat, kPanelLatitude, kPanelLongitude;
 import 'solar_data.dart' show parseZdToDateTime;
 
 /// Çoklu panel desteği için Firestore `paneller/{panelId}` veri modeli.
@@ -75,6 +76,19 @@ class Panel {
           'olusturmaTarihi': olusturmaTarihi!.millisecondsSinceEpoch,
         'eskiYol': eskiYol,
       };
+
+  /// Gün doğumu/batımı hesabında kullanılacak enlem. Panel belgesinde konum
+  /// tanımlı değilse (0,0) varsayılan saha konumuna düşer.
+  double get konumEnlem => _hasLocation ? enlem : kPanelLatitude;
+
+  /// Gün doğumu/batımı hesabında kullanılacak boylam (bkz. [konumEnlem]).
+  double get konumBoylam => _hasLocation ? boylam : kPanelLongitude;
+
+  /// Gelir hesabında kullanılacak birim fiyat (TL/kWh). Tanımlı değilse
+  /// varsayılan [kBirimFiyat] kullanılır.
+  double get gecerliBirimFiyat => birimFiyat > 0 ? birimFiyat : kBirimFiyat;
+
+  bool get _hasLocation => enlem != 0 || boylam != 0;
 
   bool isMember(String? uid) => uid != null && uyeUidler.contains(uid);
 

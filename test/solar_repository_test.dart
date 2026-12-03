@@ -257,17 +257,12 @@ void main() {
       expect(data.time.toUtc(), equals(DateTime.utc(2025, 1, 1, 0, 0, 0)));
     });
 
-    test('Gerçek veri regresyon testi: solar_veritabani.txt dosyasındaki tüm kayıtlar null olmadan ayrışır', () {
-      final file = File('solar_veritabani.txt');
-      expect(file.existsSync(), isTrue, reason: 'solar_veritabani.txt dosyası kök dizinde bulunmalıdır.');
+    test('Gerçek veri regresyon testi: test/fixtures/olcumler_ornek.json dosyasındaki tüm kayıtlar null olmadan ayrışır', () {
+      // Sahadan alınmış 200 gerçek ölçüm (yalnızca sensör değerleri; kimlik bilgisi içermez).
+      final file = File('test/fixtures/olcumler_ornek.json');
+      expect(file.existsSync(), isTrue, reason: 'test/fixtures/olcumler_ornek.json bulunmalıdır.');
 
-      final text = file.readAsStringSync();
-      final jsonStart = text.indexOf('[');
-      final jsonEnd = text.lastIndexOf(']') + 1;
-      expect(jsonStart != -1 && jsonEnd > jsonStart, isTrue, reason: 'Dosyada JSON dizisi bulunmalıdır.');
-
-      final jsonStr = text.substring(jsonStart, jsonEnd);
-      final List rawList = jsonDecode(jsonStr);
+      final List rawList = jsonDecode(file.readAsStringSync());
 
       // Beklenen sayı koddan elle sabit yazılmayıp doğrudan dosyadan türetilir
       final int expectedCount = rawList.length;

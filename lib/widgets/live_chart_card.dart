@@ -247,8 +247,11 @@ class _LiveChartCardState extends State<LiveChartCard> with SingleTickerProvider
     final DateTime now = DateTime.now();
     final SolarData? lastData = service.latestData;
 
-    final bool night = isNightMode(lastData, now);
-    final bool stale = isDataStale(lastData, now);
+    final panel = service.paths.panel;
+    final bool night = isNightMode(lastData, now,
+        latitude: panel.konumEnlem, longitude: panel.konumBoylam);
+    final bool stale = isDataStale(lastData, now,
+        latitude: panel.konumEnlem, longitude: panel.konumBoylam);
 
     String label = 'Canlı';
     Color badgeColor = const Color(0xFF00897B);

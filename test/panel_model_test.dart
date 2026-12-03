@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:solar_app/models/panel.dart';
+import 'package:solar_app/models/report_constants.dart';
 
 void main() {
   group('Panel Model Tests', () {
@@ -116,6 +117,35 @@ void main() {
 
       expect(p1, equals(p2));
       expect(p1.hashCode, equals(p2.hashCode));
+    });
+  });
+
+  group('Panel konum ve fiyat yedekleri', () {
+    Panel make({double enlem = 0, double boylam = 0, double birimFiyat = 0}) => Panel(
+          id: 'p1',
+          ad: 'Test',
+          enlem: enlem,
+          boylam: boylam,
+          birimFiyat: birimFiyat,
+          olcumAraligiDk: 10,
+          uyeUidler: const [],
+        );
+
+    test('Konum tanımlıysa panelin kendi koordinatları kullanılır', () {
+      final p = make(enlem: 39.92, boylam: 32.85);
+      expect(p.konumEnlem, 39.92);
+      expect(p.konumBoylam, 32.85);
+    });
+
+    test('Konum (0,0) ise varsayılan saha koordinatlarına düşer', () {
+      final p = make();
+      expect(p.konumEnlem, kPanelLatitude);
+      expect(p.konumBoylam, kPanelLongitude);
+    });
+
+    test('Birim fiyat tanımlıysa kullanılır, değilse varsayılan fiyata düşer', () {
+      expect(make(birimFiyat: 3.75).gecerliBirimFiyat, 3.75);
+      expect(make().gecerliBirimFiyat, kBirimFiyat);
     });
   });
 }

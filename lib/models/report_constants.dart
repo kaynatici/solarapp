@@ -32,6 +32,18 @@ const Duration kDataDelayThreshold = Duration(minutes: kDataDelayThresholdMinute
 const double kPanelLatitude = 37.5778;
 const double kPanelLongitude = 36.9236;
 
+/// Panel sahasının yerel saat farkı (Türkiye: yıl boyu UTC+3, yaz saati yok).
+///
+/// Gün doğumu/batımı hesaplarında "hangi gün" sorusu cihazın saat dilimine göre
+/// DEĞİL, bu sabit fark ile sahanın yerel takvimine göre cevaplanır. Böylece
+/// telefon farklı bir saat diliminde olsa bile gece modu / gecikme uyarıları
+/// doğru çalışır.
+const Duration kPanelUtcOffset = Duration(hours: 3);
+
+/// [instant] anının panel sahasındaki duvar saati karşılığı (alanları saha
+/// saatini gösteren bir UTC [DateTime] döner; yalnızca yıl/ay/gün/saat okumak içindir).
+DateTime panelWallClock(DateTime instant) => instant.toUtc().add(kPanelUtcOffset);
+
 /// Gece moduna geçiş zaman marjı (gün doğumu öncesi / gün batımı sonrası 30 dk).
 const int kNightTransitionMinutes = 30;
 
@@ -166,23 +178,25 @@ Map<String, double> _calculateSunriseSunsetUtcMinutes(
 }
 
 /// Verilen [date] tarihi için güneş doğuş saatini hesaplar.
-/// UTC üzerinden hesaplanır ve yerel zamana çevrilir.
+/// Gün, [date] anının panel sahasındaki takvim günüdür ([panelWallClock]).
+/// Sonuç cihazın yerel saatine çevrilmiş mutlak bir andır.
 DateTime sunrise(DateTime date, {double latitude = kPanelLatitude, double longitude = kPanelLongitude}) {
-  final local = date.isUtc ? date.toLocal() : date;
-  final res = _calculateSunriseSunsetUtcMinutes(local.year, local.month, local.day, latitude, longitude);
+  final day = panelWallClock(date);
+  final res = _calculateSunriseSunsetUtcMinutes(day.year, day.month, day.day, latitude, longitude);
   final riseMinutes = res['sunrise']!;
-  final utcMidnight = DateTime.utc(local.year, local.month, local.day);
+  final utcMidnight = DateTime.utc(day.year, day.month, day.day);
   final riseUtc = utcMidnight.add(Duration(milliseconds: (riseMinutes * 60000).round()));
   return riseUtc.toLocal();
 }
 
 /// Verilen [date] tarihi için güneş batış saatini hesaplar.
-/// UTC üzerinden hesaplanır ve yerel zamana çevrilir.
+/// Gün, [date] anının panel sahasındaki takvim günüdür ([panelWallClock]).
+/// Sonuç cihazın yerel saatine çevrilmiş mutlak bir andır.
 DateTime sunset(DateTime date, {double latitude = kPanelLatitude, double longitude = kPanelLongitude}) {
-  final local = date.isUtc ? date.toLocal() : date;
-  final res = _calculateSunriseSunsetUtcMinutes(local.year, local.month, local.day, latitude, longitude);
+  final day = panelWallClock(date);
+  final res = _calculateSunriseSunsetUtcMinutes(day.year, day.month, day.day, latitude, longitude);
   final setMinutes = res['sunset']!;
-  final utcMidnight = DateTime.utc(local.year, local.month, local.day);
+  final utcMidnight = DateTime.utc(day.year, day.month, day.day);
   final setUtc = utcMidnight.add(Duration(milliseconds: (setMinutes * 60000).round()));
   return setUtc.toLocal();
 }
@@ -267,11 +281,8 @@ bool isNightMode(
   if (!isNight) return false;
 
   if (isNormalSunsetShutdown(lastData, latitude: latitude, longitude: longitude)) {
-    final DateTime nextDay = DateTime(
-      lastData.time.year,
-      lastData.time.month,
-      lastData.time.day,
-    ).add(const Duration(days: 1));
+    // Kapanış akşam olduğundan +24 saat, saha takviminde her zaman ertesi güne düşer.
+    final DateTime nextDay = lastData.time.add(const Duration(days: 1));
     final DateTime nextSunrise = sunrise(nextDay, latitude: latitude, longitude: longitude);
     final DateTime morningGraceExpiry = nextSunrise.add(
       const Duration(minutes: kMorningGraceMinutes),
@@ -317,11 +328,8 @@ bool isDataStale(
   // Kapanış anından ertesi sabahın tolerans süresine (sunrise + 60 dk) kadar akşam aralığı,
   // gece ve sabah başlangıcında bayat uyarısı bastırılır.
   if (isNormalSunsetShutdown(lastData, latitude: latitude, longitude: longitude)) {
-    final DateTime nextDay = DateTime(
-      lastData.time.year,
-      lastData.time.month,
-      lastData.time.day,
-    ).add(const Duration(days: 1));
+    // Kapanış akşam olduğundan +24 saat, saha takviminde her zaman ertesi güne düşer.
+    final DateTime nextDay = lastData.time.add(const Duration(days: 1));
     final DateTime nextSunrise = sunrise(nextDay, latitude: latitude, longitude: longitude);
     final DateTime morningGraceExpiry = nextSunrise.add(
       const Duration(minutes: kMorningGraceMinutes),
