@@ -145,4 +145,22 @@ void mainCanli() {
     expect(isTouchHolding(FlPanEndEvent(DragEndDetails())), isFalse);
     expect(isTouchHolding(FlLongPressEnd(const LongPressEndDetails())), isFalse);
   });
+
+  testWidgets('X zaman değilse noktalar çizgisiz bulut olarak, pencere dışı nokta olmadan çizilir', (tester) async {
+    final buffer = SolarSeriesBuffer();
+    final now = DateTime.now();
+    buffer.add(_olcum(now.subtract(const Duration(hours: 2)), guc: 0)); // pencere dışı
+    for (int i = 0; i < 6; i++) {
+      buffer.add(_olcum(now.subtract(Duration(minutes: 5 - i)), guc: 1.0 + i * 0.1));
+    }
+    await _pump(tester, LiveSeriesService(buffer: buffer),
+        ChartConfig(xParameter: 'Güç', y1Parameter: 'Işınım', timeWindow: '15dk'));
+    final chart = tester.widget<LineChart>(find.byType(LineChart));
+    final bar = chart.data.lineBarsData.first;
+    expect(bar.color, Colors.transparent);
+    expect(bar.belowBarData.show, isFalse);
+    expect(bar.spots.length, 6);
+    expect(chart.data.minX, greaterThan(0));
+  });
 }
+
