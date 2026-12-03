@@ -21,6 +21,9 @@ const double kBirimFiyat = 2.5;
 /// Raporlama için maksimum okunabilecek kayıt güvenlik sınırı.
 const int kMaxReportRecords = 50000;
 
+/// Geçmiş sekmesinde bir gün için okunacak en fazla ölçüm (10 sn aralıkla bir gün 8.640 ölçüm).
+const int kHistoryMaxRecords = 10000;
+
 /// Veri kesintisi / boşluk (gap) tespit çarpanı (ölçüm aralığının 2.5 katı).
 const double kGapThresholdMultiplier = 2.5;
 

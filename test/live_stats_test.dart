@@ -51,4 +51,22 @@ void main() {
     final w = LiveStats.lastWindow(s, t0.add(const Duration(minutes: 90)), const Duration(minutes: 30));
     expect(w.length, 4);
   });
+
+  test('DaySummary üretim süresi, en yüksek güç ve enerjiyi bulur', () {
+    final s = [
+      p(t0, 0),
+      p(t0.add(const Duration(minutes: 10)), 50),
+      p(t0.add(const Duration(minutes: 20)), 100),
+      p(t0.add(const Duration(minutes: 30)), 50),
+      p(t0.add(const Duration(minutes: 40)), 0),
+    ];
+    final sum = DaySummary.of(s, t0, t0.add(const Duration(hours: 1)));
+    expect(sum.peak!.guc, 100);
+    expect(sum.firstProduction, t0.add(const Duration(minutes: 10)));
+    expect(sum.lastProduction, t0.add(const Duration(minutes: 30)));
+    expect(sum.productionTime, const Duration(minutes: 20));
+    expect(sum.energyKwh, closeTo(100 * 40 / 60 / 2 / 1000, 1e-9));
+    expect(DaySummary.of(const [], t0, t0).peak, isNull);
+  });
 }
+

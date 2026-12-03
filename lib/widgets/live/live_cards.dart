@@ -230,9 +230,9 @@ class DeltaLabel extends StatelessWidget {
   }
 }
 
-class _IconBadge extends StatelessWidget {
+class LiveIconBadge extends StatelessWidget {
   final IconData icon;
-  const _IconBadge(this.icon);
+  const LiveIconBadge(this.icon, {super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -248,7 +248,7 @@ class _IconBadge extends StatelessWidget {
   }
 }
 
-Widget _label(BuildContext context, String text) => Text(
+Widget liveCardLabel(BuildContext context, String text) => Text(
   text,
   style: TextStyle(
     fontSize: 12,
@@ -285,9 +285,9 @@ class PowerHeroCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              const _IconBadge(Icons.bolt_rounded),
+              const LiveIconBadge(Icons.bolt_rounded),
               const SizedBox(width: 12),
-              Expanded(child: _label(context, 'ŞU AN ÜRETİLEN GÜÇ')),
+              Expanded(child: liveCardLabel(context, 'ŞU AN ÜRETİLEN GÜÇ')),
             ],
           ),
           const SizedBox(height: 14),
@@ -317,11 +317,11 @@ class PowerHeroCard extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                child: _SubStat(label: '10 dk değişim', value: deltaText),
+                child: LiveSubStat(label: '10 dk değişim', value: deltaText),
               ),
               const SizedBox(width: 12),
               Expanded(
-                child: _SubStat(
+                child: LiveSubStat(
                   label: 'Bugün en yüksek',
                   value: peak?.toString() ?? '—',
                   suffix: peakTime == null ? null : ChartUtils.formatTimeOnly(peakTime!),
@@ -360,9 +360,9 @@ class EnergyCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              const _IconBadge(Icons.energy_savings_leaf_rounded),
+              const LiveIconBadge(Icons.energy_savings_leaf_rounded),
               const SizedBox(width: 12),
-              Expanded(child: _label(context, 'BUGÜN ÜRETİLEN ENERJİ')),
+              Expanded(child: liveCardLabel(context, 'BUGÜN ÜRETİLEN ENERJİ')),
             ],
           ),
           const SizedBox(height: 14),
@@ -392,11 +392,11 @@ class EnergyCard extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                child: _SubStat(label: 'Bu saat', value: hour.toString()),
+                child: LiveSubStat(label: 'Bu saat', value: hour.toString()),
               ),
               const SizedBox(width: 12),
               Expanded(
-                child: _SubStat(label: 'Bugünkü kazanç', value: formatTl(todayKwh * birimFiyat)),
+                child: LiveSubStat(label: 'Bugünkü kazanç', value: formatTl(todayKwh * birimFiyat)),
               ),
             ],
           ),
@@ -406,11 +406,11 @@ class EnergyCard extends StatelessWidget {
   }
 }
 
-class _SubStat extends StatelessWidget {
+class LiveSubStat extends StatelessWidget {
   final String label;
   final String value;
   final String? suffix;
-  const _SubStat({required this.label, required this.value, this.suffix});
+  const LiveSubStat({super.key, required this.label, required this.value, this.suffix});
 
   @override
   Widget build(BuildContext context) {

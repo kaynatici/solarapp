@@ -8,6 +8,8 @@ class ChartConfig {
   Color y1Color;
   Color? y2Color;
   String timeWindow; // '15dk', '1sa', '6sa', '24sa'
+  /// Geçmiş grafiğinde önceki günün Y1 eğrisi soluk olarak gösterilir.
+  bool compareYesterday;
 
   ChartConfig({
     required this.xParameter,
@@ -17,6 +19,7 @@ class ChartConfig {
     this.y1Color = const Color(0xFF00897B),
     this.y2Color = Colors.blue,
     this.timeWindow = '1sa',
+    this.compareYesterday = false,
   });
 
   Duration get windowDuration {
@@ -43,6 +46,7 @@ class ChartConfig {
         // ignore: deprecated_member_use
         'y2Color': y2Color?.value,
         'timeWindow': timeWindow,
+        'compareYesterday': compareYesterday,
       };
 
   factory ChartConfig.fromJson(Map<String, dynamic> json) {
@@ -65,6 +69,7 @@ class ChartConfig {
           ? (parseColor(json['y2Color']) != null ? Color(parseColor(json['y2Color'])!) : null)
           : null,
       timeWindow: json['timeWindow'] ?? '1sa',
+      compareYesterday: json['compareYesterday'] == true,
     );
   }
 }

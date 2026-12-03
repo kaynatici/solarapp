@@ -126,7 +126,10 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
     _liveSeriesService.initialize(initialWindow: const Duration(hours: 24));
     _history = HistoryController(
       panelId: _panel.id,
-      loadDay: (start, end) async => (await _rawLoader(maxRecords: 3000)(start, end)).docs,
+      loadDay: (start, end) async {
+        final r = await _rawLoader(maxRecords: kHistoryMaxRecords)(start, end);
+        return DayLoad(r.docs, truncated: r.limitReached);
+      },
     )..addListener(_onControllerChanged);
     _reports = ReportController(
       loadSummaries: (startKey, endKey) => ReportService.loadDailySummaries(
@@ -612,7 +615,7 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
         return Theme(
           data: Theme.of(context).copyWith(
             colorScheme: Theme.of(context).colorScheme.copyWith(
-              primary: const Color(0xFF2E7D32),
+              primary: const Color(0xFF00897B),
             ),
           ),
           child: child!,
@@ -1560,11 +1563,15 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
   Widget _historyDashboard() {
     return HistoryTab(
       selectedDate: _history.selectedDate,
-      historyIntervalData: _history.intervalData,
-      isLoadingHistory: _history.isLoading,
-      historyErrorMessage: _history.errorMessage,
-      historyChartConfigs: _settings.historyChartConfigs,
-      onDateTap: _selectDate,
+      dayData: _history.dayData,
+      previousDayData: _history.previousDayData,
+      truncated: _history.truncated,
+      fromCache: _history.fromCache,
+      isLoading: _history.isLoading,
+      errorMessage: _history.errorMessage,
+      chartConfigs: _settings.historyChartConfigs,
+      onDateChanged: (d) => _loadHistory(d),
+      onPickDate: _selectDate,
       onAddChart: () {
         _settings.addHistoryChart();
         _saveSettings();
@@ -1578,6 +1585,9 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
         _saveSettings();
       },
       onRetry: () => _loadHistory(_history.selectedDate),
+      birimFiyat: _panel.gecerliBirimFiyat,
+      intervalMinutes: _panel.olcumAraligiDk > 0 ? _panel.olcumAraligiDk : kMeasurementIntervalMinutes,
+      firstDate: DateTime.now().subtract(HistoryController.kMaxLookback),
     );
   }
 
