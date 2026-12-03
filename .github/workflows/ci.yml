@@ -60,4 +60,4 @@ jobs:
           distribution: temurin
           java-version: 21
       - run: npm install -g firebase-tools
-      - run: firebase emulators:exec --only firestore --project demo-solar "npm run test:emulator"
+      - run: firebase emulators:exec --only firestore,auth --project demo-solar "npm run test:emulator"

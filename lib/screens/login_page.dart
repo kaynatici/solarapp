@@ -1,106 +1,100 @@
 import 'package:flutter/material.dart';
-import 'package:firebase_auth/firebase_auth.dart';
-import '../widgets/scale_button.dart';
+
+import '../services/auth_service.dart';
+import '../widgets/auth_field.dart';
+import 'register_page.dart';
 
 class LoginPage extends StatefulWidget {
-  const LoginPage({super.key});
+  final AuthService? authService;
+
+  const LoginPage({super.key, this.authService});
 
   @override
   State<LoginPage> createState() => _LoginPageState();
 }
 
 class _LoginPageState extends State<LoginPage> {
-  final TextEditingController _emailController = TextEditingController();
+  final TextEditingController _userController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
-  bool _obscurePassword = true;
   bool _isLoading = false;
+
+  late final AuthService _auth = widget.authService ?? AuthService();
 
   @override
   void dispose() {
-    _emailController.dispose();
+    _userController.dispose();
     _passwordController.dispose();
     super.dispose();
   }
 
   Future<void> _login() async {
-    final String email = _emailController.text.trim();
-    final String password = _passwordController.text;
-
-    if (email.isEmpty || password.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Lütfen e-posta ve şifrenizi girin.'),
-          backgroundColor: Colors.orange,
-        ),
-      );
-      return;
-    }
-
     setState(() => _isLoading = true);
-
     try {
-      await FirebaseAuth.instance.signInWithEmailAndPassword(
-        email: email,
-        password: password,
-      );
-      // Başarılı giriş sonrası yönlendirmeyi main.dart içindeki StreamBuilder yönetir
-    } on FirebaseAuthException catch (e) {
-      if (!mounted) return;
-      String errorMessage;
-      switch (e.code) {
-        case 'user-not-found':
-          errorMessage = 'Bu e-posta adresine kayıtlı bir kullanıcı bulunamadı.';
-          break;
-        case 'wrong-password':
-        case 'invalid-credential':
-          errorMessage = 'E-posta veya şifre hatalı. Lütfen bilgilerinizi kontrol edin.';
-          break;
-        case 'invalid-email':
-          errorMessage = 'Geçersiz bir e-posta adresi formatı girdiniz.';
-          break;
-        case 'user-disabled':
-          errorMessage = 'Bu kullanıcı hesabı devre dışı bırakılmış.';
-          break;
-        case 'too-many-requests':
-          errorMessage = 'Çok fazla başarısız deneme yapıldı. Lütfen biraz sonra tekrar deneyin.';
-          break;
-        case 'network-request-failed':
-          errorMessage = 'Ağ bağlantısı hatası! Lütfen internet bağlantınızı kontrol edin.';
-          break;
-        default:
-          errorMessage = 'Giriş yapılamadı: ${e.message ?? e.code}';
-      }
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(errorMessage),
-          backgroundColor: Colors.red.shade700,
-        ),
-      );
+      await _auth.login(_userController.text, _passwordController.text);
+      // Yönlendirmeyi main.dart içindeki authStateChanges dinleyicisi yapar
     } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Beklenmeyen bir hata oluştu: $e'),
-          backgroundColor: Colors.red.shade700,
-        ),
-      );
+      if (mounted) showAuthError(context, e);
     } finally {
-      if (mounted) {
-        setState(() => _isLoading = false);
-      }
+      if (mounted) setState(() => _isLoading = false);
     }
   }
+
+  void _openRegister() {
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => RegisterPage(authService: _auth)),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AuthScaffold(
+      subtitle: 'Hesabınıza giriş yapın',
+      children: [
+        AuthField(
+          controller: _userController,
+          label: 'Kullanıcı adı',
+          icon: Icons.person_outline,
+          textInputAction: TextInputAction.next,
+        ),
+        const SizedBox(height: 20),
+        AuthField(
+          controller: _passwordController,
+          label: 'Şifre',
+          icon: Icons.lock_outline,
+          obscure: true,
+          textInputAction: TextInputAction.done,
+          onSubmitted: (_) => _isLoading ? null : _login(),
+        ),
+        const SizedBox(height: 32),
+        AuthSubmitButton(label: 'Giriş Yap', isLoading: _isLoading, onPressed: _login),
+        const SizedBox(height: 16),
+        TextButton(
+          onPressed: _isLoading ? null : _openRegister,
+          child: const Text('Hesabınız yok mu? Cihaz ID ile kayıt olun'),
+        ),
+      ],
+    );
+  }
+}
+
+/// Giriş ve kayıt ekranlarının ortak iskeleti (logo, başlık, kart).
+class AuthScaffold extends StatelessWidget {
+  final String subtitle;
+  final List<Widget> children;
+  final bool showBack;
+
+  const AuthScaffold({super.key, required this.subtitle, required this.children, this.showBack = false});
 
   @override
   Widget build(BuildContext context) {
     final bool isDark = Theme.of(context).brightness == Brightness.dark;
     const Color kPrimary = Color(0xFF00897B);
     final Color kTextDark = isDark ? const Color(0xFFE0E0E0) : const Color(0xFF263238);
-    final Color kCardBg = Theme.of(context).cardColor;
 
     return Scaffold(
       resizeToAvoidBottomInset: true,
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      appBar: showBack ? AppBar(backgroundColor: Colors.transparent, elevation: 0) : null,
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
@@ -122,16 +116,13 @@ class _LoginPageState extends State<LoginPage> {
                   style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: kTextDark),
                 ),
                 const SizedBox(height: 8),
-                const Text(
-                  'Lütfen bilgilerinizi girin',
-                  style: TextStyle(color: Colors.grey, fontSize: 16),
-                ),
-                const SizedBox(height: 40),
+                Text(subtitle, style: const TextStyle(color: Colors.grey, fontSize: 16)),
+                const SizedBox(height: 32),
                 Container(
                   constraints: const BoxConstraints(maxWidth: 400),
-                  padding: const EdgeInsets.all(32),
+                  padding: const EdgeInsets.all(28),
                   decoration: BoxDecoration(
-                    color: kCardBg,
+                    color: Theme.of(context).cardColor,
                     borderRadius: BorderRadius.circular(24),
                     boxShadow: [
                       BoxShadow(
@@ -141,86 +132,7 @@ class _LoginPageState extends State<LoginPage> {
                       ),
                     ],
                   ),
-                  child: Column(
-                    children: [
-                      TextField(
-                        controller: _emailController,
-                        keyboardType: TextInputType.emailAddress,
-                        style: TextStyle(color: kTextDark),
-                        decoration: InputDecoration(
-                          labelText: 'E-posta',
-                          labelStyle: TextStyle(color: isDark ? Colors.grey[400] : Colors.grey[700]),
-                          prefixIcon: const Icon(Icons.email_outlined, color: kPrimary),
-                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
-                          focusedBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(16),
-                            borderSide: const BorderSide(color: kPrimary, width: 2),
-                          ),
-                          enabledBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(16),
-                            borderSide: BorderSide(color: isDark ? Colors.grey[800]! : Colors.grey[400]!),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 20),
-                      TextField(
-                        controller: _passwordController,
-                        obscureText: _obscurePassword,
-                        style: TextStyle(color: kTextDark),
-                        decoration: InputDecoration(
-                          labelText: 'Şifre',
-                          labelStyle: TextStyle(color: isDark ? Colors.grey[400] : Colors.grey[700]),
-                          prefixIcon: const Icon(Icons.lock_outline, color: kPrimary),
-                          suffixIcon: IconButton(
-                            icon: Icon(_obscurePassword ? Icons.visibility_off : Icons.visibility, color: Colors.grey),
-                            onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
-                          ),
-                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
-                          focusedBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(16),
-                            borderSide: const BorderSide(color: kPrimary, width: 2),
-                          ),
-                          enabledBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(16),
-                            borderSide: BorderSide(color: isDark ? Colors.grey[800]! : Colors.grey[400]!),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 32),
-                      ScaleButton(
-                        onTap: _isLoading ? null : _login,
-                        child: Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.symmetric(vertical: 18),
-                          decoration: BoxDecoration(
-                            color: _isLoading ? Colors.grey : kPrimary,
-                            borderRadius: BorderRadius.circular(16),
-                            boxShadow: [
-                              BoxShadow(
-                                color: kPrimary.withValues(alpha: 0.3),
-                                blurRadius: 12,
-                                offset: const Offset(0, 6),
-                              ),
-                            ],
-                          ),
-                          alignment: Alignment.center,
-                          child: _isLoading
-                              ? const SizedBox(
-                                  height: 20,
-                                  width: 20,
-                                  child: CircularProgressIndicator(
-                                    color: Colors.white,
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              : const Text(
-                                  'Giriş Yap',
-                                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white),
-                                ),
-                        ),
-                      ),
-                    ],
-                  ),
+                  child: Column(children: children),
                 ),
               ],
             ),

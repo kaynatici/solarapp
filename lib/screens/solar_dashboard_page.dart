@@ -23,6 +23,7 @@ import '../main.dart' show themeNotifier;
 import '../models/panel.dart';
 import '../models/report_constants.dart';
 import '../models/solar_data.dart';
+import '../services/auth_service.dart';
 import '../services/live_series_service.dart';
 import '../services/panel_paths.dart';
 import '../services/solar_repository.dart';
@@ -51,6 +52,9 @@ class SolarDashboardPage extends StatefulWidget {
   final FcmService? fcmService;
   final Future<bool> Function()? internetChecker;
 
+  /// Ayarlar sekmesindeki "Cihaz Ekle" için; verilmezse seçenek gizlenir.
+  final Future<void> Function()? onAddDevice;
+
   const SolarDashboardPage({
     super.key,
     this.repository,
@@ -59,6 +63,7 @@ class SolarDashboardPage extends StatefulWidget {
     this.onPanelChanged,
     this.fcmService,
     this.internetChecker,
+    this.onAddDevice,
   });
 
   @override
@@ -1102,9 +1107,10 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
       appVersion: _appVersion,
       isOffline: isOffline,
       lastDataTimeStr: history.isEmpty ? '-' : _formatDateTime(history.last!.time),
-      userEmail: FirebaseAuth.instance.currentUser?.email,
+      userEmail: AuthService.displayName(FirebaseAuth.instance.currentUser?.email),
       userUid: FirebaseAuth.instance.currentUser?.uid,
       onLogout: _showLogoutDialog,
+      onAddDevice: widget.onAddDevice,
     );
   }
 

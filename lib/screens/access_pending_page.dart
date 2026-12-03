@@ -11,6 +11,9 @@ class AccessPendingPage extends StatelessWidget {
   final String? errorMessage;
   final bool isChecking;
 
+  /// Verilirse "Cihaz Ekle" butonu gösterilir.
+  final VoidCallback? onAddDevice;
+
   const AccessPendingPage({
     super.key,
     required this.email,
@@ -18,6 +21,7 @@ class AccessPendingPage extends StatelessWidget {
     this.onLogout,
     this.errorMessage,
     this.isChecking = false,
+    this.onAddDevice,
   });
 
   @override
@@ -131,14 +135,14 @@ class AccessPendingPage extends StatelessWidget {
                             shape: BoxShape.circle,
                           ),
                           child: const Icon(
-                            Icons.hourglass_top_rounded,
+                            Icons.developer_board_rounded,
                             color: Color(0xFFF57F17),
                             size: 54,
                           ),
                         ),
                         const SizedBox(height: 24),
                         Text(
-                          'Erişim Onayı Bekleniyor',
+                          'Bağlı Cihaz Yok',
                           style: TextStyle(
                             fontSize: 22,
                             fontWeight: FontWeight.w800,
@@ -182,7 +186,7 @@ class AccessPendingPage extends StatelessWidget {
                           const SizedBox(height: 16),
                         ],
                         Text(
-                          'Hesabınız henüz onaylanmadı. Yönetici onayı bekleniyor.',
+                          'Hesabınıza bağlı bir panel bulunamadı. Cihaz ID ve eşleştirme kodunuzla cihaz ekleyebilirsiniz.',
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             color: isDark ? Colors.grey[300] : const Color(0xFF455A64),
@@ -191,6 +195,22 @@ class AccessPendingPage extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(height: 28),
+                        if (onAddDevice != null) ...[
+                          SizedBox(
+                            width: double.infinity,
+                            height: 52,
+                            child: FilledButton.icon(
+                              style: FilledButton.styleFrom(
+                                backgroundColor: kPrimary,
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                              ),
+                              onPressed: isChecking ? null : onAddDevice,
+                              icon: const Icon(Icons.add_link_rounded),
+                              label: const Text('Cihaz Ekle', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                        ],
                         ScaleButton(
                           onTap: isChecking ? null : onRecheck,
                           child: Container(

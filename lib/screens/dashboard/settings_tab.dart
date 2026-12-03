@@ -26,6 +26,7 @@ class SettingsTab extends StatelessWidget {
   final String? userEmail;
   final String? userUid;
   final VoidCallback onLogout;
+  final VoidCallback? onAddDevice;
 
   const SettingsTab({
     super.key,
@@ -47,6 +48,7 @@ class SettingsTab extends StatelessWidget {
     this.userEmail,
     this.userUid,
     required this.onLogout,
+    this.onAddDevice,
   });
 
   @override
@@ -261,6 +263,19 @@ class SettingsTab extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
               ),
             ),
+            if (onAddDevice != null) ...[
+              const Divider(height: 1, indent: 16, endIndent: 16),
+              ListTile(
+                leading: const Icon(Icons.add_link_rounded, color: kPrimary),
+                title: Text('Cihaz Ekle', style: TextStyle(color: kTextDark, fontWeight: FontWeight.bold)),
+                subtitle: Text(
+                  'Cihaz ID ve eşleştirme koduyla başka bir paneli hesabınıza bağlayın',
+                  style: TextStyle(color: kSubText, fontSize: 12),
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: onAddDevice,
+              ),
+            ],
             const Divider(height: 1, indent: 16, endIndent: 16),
             ListTile(
               leading: const Icon(Icons.logout_rounded, color: Colors.red),
