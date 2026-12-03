@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 import '../models/report_constants.dart';
 import 'panel_paths.dart';
 import 'solar_repository.dart';
@@ -16,6 +17,33 @@ class ReportFetchResult {
   final bool limitReached;
   const ReportFetchResult({required this.docs, required this.limitReached});
 }
+
+/// Özet tabanlı rapor sonucu.
+class ReportSummaryResult {
+  final EnergyTotals totals;
+
+  /// Ham veriden hesaplanan günlerden biri kayıt sınırına takıldıysa true.
+  final bool limitReached;
+
+  /// Günlük özet belgesinden okunan gün sayısı.
+  final int summaryDays;
+
+  /// Özeti olmadığı için ham ölçümlerden hesaplanan gün sayısı.
+  final int rawDays;
+
+  const ReportSummaryResult({
+    required this.totals,
+    required this.limitReached,
+    required this.summaryDays,
+    required this.rawDays,
+  });
+}
+
+/// Ham ölçümleri [start, end] (dahil) aralığında yükleyen fonksiyon.
+typedef RawRangeLoader = Future<ReportFetchResult> Function(DateTime start, DateTime end);
+
+/// [startKey]..[endKey] (YYYY-MM-DD, dahil) aralığındaki günlük özetleri yükleyen fonksiyon.
+typedef DailySummaryLoader = Future<Map<String, Map<String, dynamic>>> Function(String startKey, String endKey);
 
 /// UI'dan tamamen bağımsız, saf Dart raporlama iş mantığı servisi.
 class ReportService {
@@ -143,6 +171,110 @@ class ReportService {
     }
 
     return ReportFetchResult(docs: allDocs, limitReached: limitReached);
+  }
+
+  /// Panel sahası takviminde gün anahtarı (YYYY-MM-DD); Cloud Functions ile aynı biçim.
+  static String dayKeyOf(DateTime day) =>
+      '${day.year.toString().padLeft(4, '0')}-${day.month.toString().padLeft(2, '0')}-${day.day.toString().padLeft(2, '0')}';
+
+  /// [range] içindeki takvim günlerini, bugünü (saha saatine göre) geçmeyecek şekilde
+  /// UTC gece yarısı [DateTime] listesi olarak döner.
+  static List<DateTime> daysInRange(ReportDateRange range, DateTime now) {
+    final today = panelWallClock(now);
+    final DateTime last = DateTime.utc(
+      range.end.year, range.end.month, range.end.day,
+    ).isAfter(DateTime.utc(today.year, today.month, today.day))
+        ? DateTime.utc(today.year, today.month, today.day)
+        : DateTime.utc(range.end.year, range.end.month, range.end.day);
+    final days = <DateTime>[];
+    for (var d = DateTime.utc(range.start.year, range.start.month, range.start.day);
+        !d.isAfter(last);
+        d = d.add(const Duration(days: 1))) {
+      days.add(d);
+    }
+    return days;
+  }
+
+  /// Rapor toplamlarını önce Cloud Functions'ın yazdığı günlük özetlerden, özeti
+  /// olmayan günler (bugün, henüz doldurulmamış geçmiş) için ham ölçümlerden hesaplar.
+  ///
+  /// Yıllık bir rapor ham veriyle ~52.000 belge okurken, özetler hazır olduğunda
+  /// en fazla ~366 belge okur. Sonuç tamamen ham veriyle yapılan hesapla aynıdır.
+  static Future<ReportSummaryResult> fetchReportSummary({
+    required ReportDateRange range,
+    required DateTime now,
+    required DailySummaryLoader loadSummaries,
+    required RawRangeLoader loadRaw,
+  }) async {
+    final days = daysInRange(range, now);
+    if (days.isEmpty) {
+      return const ReportSummaryResult(totals: EnergyTotals.zero, limitReached: false, summaryDays: 0, rawDays: 0);
+    }
+
+    Map<String, Map<String, dynamic>> summaries = const {};
+    try {
+      summaries = await loadSummaries(dayKeyOf(days.first), dayKeyOf(days.last));
+    } catch (e) {
+      // Özetler okunamazsa (ör. kurallar henüz dağıtılmadı) tamamen ham veriye düşülür.
+      debugPrint('Günlük özetler okunamadı, ham veri kullanılacak: $e');
+    }
+
+    EnergyTotals totals = EnergyTotals.zero;
+    bool limitReached = false;
+    int summaryDays = 0;
+    int rawDays = 0;
+
+    // Özeti olmayan ardışık günler tek bir ham sorguda birleştirilir.
+    final List<List<DateTime>> missingRuns = [];
+    for (final day in days) {
+      final doc = summaries[dayKeyOf(day)];
+      if (doc != null) {
+        totals = totals + EnergyTotals.fromSummaryDoc(doc);
+        summaryDays++;
+      } else if (missingRuns.isNotEmpty &&
+          missingRuns.last.last.add(const Duration(days: 1)) == day) {
+        missingRuns.last.add(day);
+      } else {
+        missingRuns.add([day]);
+      }
+    }
+
+    for (final run in missingRuns) {
+      // Saha gününün [00:00, 24:00) aralığı (UTC+3) mutlak zamana çevrilir.
+      final start = run.first.subtract(kPanelUtcOffset).toLocal();
+      final end = run.last
+          .add(const Duration(days: 1))
+          .subtract(kPanelUtcOffset)
+          .subtract(const Duration(milliseconds: 1))
+          .toLocal();
+      final result = await loadRaw(start, end);
+      totals = totals + SolarRepository.summarizeBlocks(result.docs);
+      limitReached = limitReached || result.limitReached;
+      rawDays += run.length;
+    }
+
+    return ReportSummaryResult(
+      totals: totals,
+      limitReached: limitReached,
+      summaryDays: summaryDays,
+      rawDays: rawDays,
+    );
+  }
+
+  /// Firestore'daki günlük özet belgelerini (belge kimliği = YYYY-MM-DD) okur.
+  static Future<Map<String, Map<String, dynamic>>> loadDailySummaries({
+    required PanelPaths paths,
+    FirebaseFirestore? firestore,
+    required String startKey,
+    required String endKey,
+  }) async {
+    final db = firestore ?? FirebaseFirestore.instance;
+    final snap = await paths
+        .gunlukRef(db)
+        .where(FieldPath.documentId, isGreaterThanOrEqualTo: startKey)
+        .where(FieldPath.documentId, isLessThanOrEqualTo: endKey)
+        .get();
+    return {for (final d in snap.docs) d.id: d.data()};
   }
 
   /// Ham dokümanlardan ortalama güç, toplam enerji ve gelir özeti hesaplar.
