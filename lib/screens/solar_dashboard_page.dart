@@ -41,9 +41,8 @@ import '../utils/chart_utils.dart';
 import '../utils/energy_resolver.dart';
 import '../widgets/fade_slide.dart';
 import '../widgets/pulsing_ring_icon.dart';
-import '../models/performance.dart';
-import '../services/calibration_service.dart';
-import '../widgets/performance_card.dart';
+import '../services/performance_service.dart';
+import '../widgets/performance_section.dart';
 import '../widgets/scale_button.dart';
 
 
@@ -136,6 +135,9 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
         endKey: endKey,
       ),
       rawLoaderFactory: _rawLoader,
+      saveSummary: _panel.eskiYol
+          ? null
+          : (dayKey, totals) => ReportService.saveDailySummary(paths: _panelPaths, dayKey: dayKey, totals: totals),
       birimFiyat: _panel.gecerliBirimFiyat,
     )..addListener(_onControllerChanged);
     _settings.addListener(_onControllerChanged);
@@ -1514,27 +1516,13 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
     );
   }
 
-  late final Stream<Map<String, dynamic>?> _panelDocStream = _repository.panelDocStream();
-  late final Stream<QuerySnapshot<Map<String, dynamic>>> _hourlyStream = _repository.getHourlyStream(limit: 24);
+  late final PerformanceService _performanceService = PerformanceService(panel: _panel);
 
   Widget _performanceSection() {
-    return StreamBuilder<Map<String, dynamic>?>(
-      stream: _panelDocStream,
-      builder: (context, panelSnap) => StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-        stream: _hourlyStream,
-        builder: (context, hourlySnap) {
-          if (panelSnap.hasError || hourlySnap.hasError) return const SizedBox.shrink();
-          final state = PerformanceState.from(
-            panelSnap.data,
-            hourlySnap.data?.docs.map((d) => d.data()).toList() ?? const [],
-            today: panelWallClock(DateTime.now()),
-          );
-          return PerformanceCard(
-            state: state,
-            onResetCalibration: () => CalibrationService().reset(_panel.id),
-          );
-        },
-      ),
+    return PerformanceSection(
+      panelDocStream: _repository.panelDocStream(),
+      loadHours: _performanceService.refresh,
+      onResetCalibration: _performanceService.resetCalibration,
     );
   }
 

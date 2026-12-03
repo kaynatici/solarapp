@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
 import '../models/report_constants.dart';
+import '../models/solar_data.dart' show parseZdToDateTime;
 import 'panel_paths.dart';
 import 'solar_repository.dart';
 
@@ -44,6 +45,9 @@ typedef RawRangeLoader = Future<ReportFetchResult> Function(DateTime start, Date
 
 /// [startKey]..[endKey] (YYYY-MM-DD, dahil) aralığındaki günlük özetleri yükleyen fonksiyon.
 typedef DailySummaryLoader = Future<Map<String, Map<String, dynamic>>> Function(String startKey, String endKey);
+
+/// Ham veriden hesaplanmış tamamlanmış bir günün özetini kaydeden fonksiyon.
+typedef DailySummarySaver = Future<void> Function(String dayKey, EnergyTotals totals);
 
 /// UI'dan tamamen bağımsız, saf Dart raporlama iş mantığı servisi.
 class ReportService {
@@ -173,7 +177,7 @@ class ReportService {
     return ReportFetchResult(docs: allDocs, limitReached: limitReached);
   }
 
-  /// Panel sahası takviminde gün anahtarı (YYYY-MM-DD); Cloud Functions ile aynı biçim.
+  /// Panel sahası takviminde gün anahtarı (YYYY-MM-DD).
   static String dayKeyOf(DateTime day) =>
       '${day.year.toString().padLeft(4, '0')}-${day.month.toString().padLeft(2, '0')}-${day.day.toString().padLeft(2, '0')}';
 
@@ -195,7 +199,7 @@ class ReportService {
     return days;
   }
 
-  /// Rapor toplamlarını önce Cloud Functions'ın yazdığı günlük özetlerden, özeti
+  /// Rapor toplamlarını önce günlük özetlerden, özeti
   /// olmayan günler (bugün, henüz doldurulmamış geçmiş) için ham ölçümlerden hesaplar.
   ///
   /// Yıllık bir rapor ham veriyle ~52.000 belge okurken, özetler hazır olduğunda
@@ -205,6 +209,7 @@ class ReportService {
     required DateTime now,
     required DailySummaryLoader loadSummaries,
     required RawRangeLoader loadRaw,
+    DailySummarySaver? saveSummary,
   }) async {
     final days = daysInRange(range, now);
     if (days.isEmpty) {
@@ -251,6 +256,9 @@ class ReportService {
       totals = totals + SolarRepository.summarizeBlocks(result.docs);
       limitReached = limitReached || result.limitReached;
       rawDays += run.length;
+      if (saveSummary != null && !result.limitReached) {
+        await _saveCompletedDays(run, result.docs, now, saveSummary);
+      }
     }
 
     return ReportSummaryResult(
@@ -259,6 +267,54 @@ class ReportService {
       summaryDays: summaryDays,
       rawDays: rawDays,
     );
+  }
+
+  /// Tamamlanmış günlerin özetleri bir sonraki rapor için saklanır (Spark planında
+  /// sunucu kodu olmadığından önbelleği uygulama doldurur). Geç gelen
+  /// (cihazda bekletilmiş) ölçümler için gün bittikten sonra [settleTime] beklenir.
+  static const Duration settleTime = Duration(hours: 6);
+
+  static Future<void> _saveCompletedDays(
+    List<DateTime> run,
+    List<Map<String, dynamic>> docs,
+    DateTime now,
+    DailySummarySaver save,
+  ) async {
+    final byDay = <String, List<Map<String, dynamic>>>{};
+    for (final d in docs) {
+      final t = parseZdToDateTime(d['zaman_damgasi']);
+      if (t == null) continue;
+      byDay.putIfAbsent(dayKeyOf(panelWallClock(t)), () => []).add(d);
+    }
+    for (final day in run) {
+      final dayEnd = day.add(const Duration(days: 1)).subtract(kPanelUtcOffset);
+      if (!dayEnd.add(settleTime).isBefore(now)) continue;
+      final key = dayKeyOf(day);
+      final dayTotals = SolarRepository.summarizeBlocks(byDay[key] ?? const []);
+      if (dayTotals.blockPowerSum < 0) continue;
+      try {
+        await save(key, dayTotals);
+      } catch (e) {
+        debugPrint('Günlük özet kaydedilemedi ($key): $e');
+      }
+    }
+  }
+
+  /// Günlük özet belgesini (`gunluk/{YYYY-MM-DD}`) yazar.
+  static Future<void> saveDailySummary({
+    required PanelPaths paths,
+    FirebaseFirestore? firestore,
+    required String dayKey,
+    required EnergyTotals totals,
+  }) {
+    final db = firestore ?? FirebaseFirestore.instance;
+    return paths.gunlukRef(db).doc(dayKey).set({
+      'enerjiKwh': totals.totalEnergyKwh,
+      'blokGucToplami': totals.blockPowerSum,
+      'blokSayisi': totals.blockCount,
+      'kayitSayisi': totals.recordCount,
+      'guncelleme': FieldValue.serverTimestamp(),
+    });
   }
 
   /// Firestore'daki günlük özet belgelerini (belge kimliği = YYYY-MM-DD) okur.

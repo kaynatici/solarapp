@@ -1,7 +1,7 @@
+import 'expected_production.dart';
 import 'report_constants.dart' show panelWallClock;
-import 'solar_data.dart' show parseZdToDateTime;
 
-/// Saatlik "gerçek / beklenen üretim" kaydı (Cloud Function `saatlikOzetle` yazar).
+/// Bir saatin gerçek ve beklenen ortalama gücü.
 class HourlyPerformance {
   final DateTime time;
   final double? actualW;
@@ -12,18 +12,6 @@ class HourlyPerformance {
 
   double? get ratio =>
       (actualW != null && expectedW != null && expectedW! > 0) ? actualW! / expectedW! : null;
-
-  static HourlyPerformance? fromJson(Map<String, dynamic> json) {
-    final t = parseZdToDateTime(json['zaman_damgasi']);
-    if (t == null) return null;
-    double? n(Object? v) => v is num ? v.toDouble() : null;
-    return HourlyPerformance(
-      time: t,
-      actualW: n(json['ortGuc']),
-      expectedW: n(json['beklenenGuc']),
-      irradiance: n(json['ortIsinim']),
-    );
-  }
 }
 
 enum PerformanceStatus { noData, calibrating, ready }
@@ -39,45 +27,48 @@ class PerformanceState {
   final double? todayRatio;
   final List<HourlyPerformance> hours;
 
+  /// Son [ExpectedModel.ardisikSaat] tamamlanmış güneşli saatin hepsinde verim düşükse
+  /// ortalama oran; değilse null.
+  final double? lowEfficiencyRatio;
+
   const PerformanceState({
     required this.status,
     this.calibrationHours = 0,
-    this.calibrationRequired = 20,
+    this.calibrationRequired = ExpectedModel.minSaat,
     this.lastHour,
     this.todayRatio,
     this.hours = const [],
+    this.lowEfficiencyRatio,
   });
 
-  /// Oran bu değerin altındaysa "düşük" kabul edilir (sunucudaki uyarı eşiğiyle aynı).
-  static const double lowRatio = 0.7;
-  static const double minIrradiance = 200;
+  static const double lowRatio = ExpectedModel.oranEsigi;
+  static const double minIrradiance = ExpectedModel.uyariMinIsinim;
 
-  /// [panel] panel belgesi, [hourly] saatlik belgeler (sıra önemsiz),
-  /// [today] saha günü ([panelWallClock] ile).
+  /// [panel] panel belgesi, [summaries] saatlik özetler (sıra önemsiz; son öğe
+  /// yarım kalmış içinde bulunulan saat olabilir), [today] saha günü
+  /// ([panelWallClock] ile), [now] tamamlanmış saatleri ayırmak için.
   static PerformanceState from(
     Map<String, dynamic>? panel,
-    List<Map<String, dynamic>> hourly, {
+    List<HourSummary> summaries, {
     required DateTime today,
+    DateTime? now,
   }) {
-    final hours = hourly.map(HourlyPerformance.fromJson).whereType<HourlyPerformance>().toList()
-      ..sort((a, b) => a.time.compareTo(b.time));
-    final calibrated = panel?['kalibrasyon'] is Map;
-    final progress = panel?['kalibrasyonIlerleme'];
-    final done = progress is Map ? (progress['uygunSaat'] as num?)?.toInt() ?? 0 : 0;
-    final required = progress is Map ? (progress['gerekli'] as num?)?.toInt() ?? 20 : 20;
+    final sorted = [...summaries]..sort((a, b) => a.start.compareTo(b.start));
+    final calibration = Calibration.fromJson(panel?['kalibrasyon']);
 
-    if (!calibrated) {
+    if (calibration == null) {
+      final done = eligibleHourCount(sorted);
       return PerformanceState(
-        status: hours.isEmpty && done == 0 ? PerformanceStatus.noData : PerformanceStatus.calibrating,
+        status: sorted.isEmpty ? PerformanceStatus.noData : PerformanceStatus.calibrating,
         calibrationHours: done,
-        calibrationRequired: required,
-        hours: hours,
+        hours: [for (final s in sorted) _toPerformance(s, null)],
       );
     }
 
-    final withExpected = hours.where((h) => h.ratio != null).toList();
+    final hours = [for (final s in sorted) _toPerformance(s, calibration)];
+    final withRatio = hours.where((h) => h.ratio != null).toList();
     double actual = 0, expected = 0;
-    for (final h in withExpected) {
+    for (final h in withRatio) {
       final t = panelWallClock(h.time);
       final sameDay = t.year == today.year && t.month == today.month && t.day == today.day;
       if (sameDay && (h.irradiance ?? 0) >= minIrradiance) {
@@ -85,11 +76,30 @@ class PerformanceState {
         expected += h.expectedW!;
       }
     }
+
+    // Uyarı yalnızca tamamlanmış saatlere bakar
+    final cutoff = HourSummary.hourStartOf(now ?? DateTime.now());
+    final completed = withRatio.where((h) => h.time.isBefore(cutoff)).toList();
+    double? low;
+    if (completed.length >= ExpectedModel.ardisikSaat) {
+      final window = completed.sublist(completed.length - ExpectedModel.ardisikSaat);
+      final allLow = window.every((h) => h.ratio! < lowRatio && (h.irradiance ?? 0) >= minIrradiance);
+      if (allLow) low = window.fold<double>(0, (t, h) => t + h.ratio!) / window.length;
+    }
+
     return PerformanceState(
       status: PerformanceStatus.ready,
-      lastHour: withExpected.isEmpty ? null : withExpected.last,
+      lastHour: withRatio.isEmpty ? null : withRatio.last,
       todayRatio: expected > 0 ? actual / expected : null,
       hours: hours,
+      lowEfficiencyRatio: low,
     );
   }
+
+  static HourlyPerformance _toPerformance(HourSummary s, Calibration? c) => HourlyPerformance(
+        time: s.start,
+        actualW: s.ortGuc,
+        expectedW: expectedPower(s, c),
+        irradiance: s.ortIsinim,
+      );
 }

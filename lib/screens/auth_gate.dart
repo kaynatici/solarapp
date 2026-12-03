@@ -13,9 +13,9 @@ import '../widgets/add_device_dialog.dart';
 import 'access_pending_page.dart';
 import 'solar_dashboard_page.dart';
 
-/// Kullanıcının Firestore 'kullanicilar/{uid}' belgesindeki 'yetkili' alanını
-/// ve en az bir panele üye olup olmadığını kontrol eden, aktif paneli ve
-/// oturum düzeyindeki FCM servisini yöneten bekçi (gate) widget'ı.
+/// Kullanıcının en az bir panele üye olup olmadığını kontrol eden, aktif paneli
+/// ve oturum düzeyindeki FCM servisini yöneten bekçi (gate) widget'ı.
+/// Üyelik, cihaz ID + eşleştirme koduyla uygulamanın içinden kazanılır.
 class AuthGate extends StatefulWidget {
   final User user;
   final FirebaseFirestore? firestore;
@@ -42,6 +42,7 @@ class AuthGate extends StatefulWidget {
 
 class _AuthGateState extends State<AuthGate> {
   bool _isLoading = true;
+  int _checkGen = 0;
   bool _isAuthorized = false;
   String? _errorMessage;
 
@@ -56,7 +57,12 @@ class _AuthGateState extends State<AuthGate> {
   void initState() {
     super.initState();
     _sessionFcmService = widget.fcmService;
+    AuthService.uyelikDegisti.addListener(_onMembershipChanged);
     _checkAuthorization();
+  }
+
+  void _onMembershipChanged() {
+    if (mounted) _checkAuthorization();
   }
 
   @override
@@ -72,12 +78,15 @@ class _AuthGateState extends State<AuthGate> {
 
   @override
   void dispose() {
+    AuthService.uyelikDegisti.removeListener(_onMembershipChanged);
     _sessionFcmService?.detachNavigation();
     _sessionFcmService?.cancelSubscriptions();
     super.dispose();
   }
 
   Future<void> _checkAuthorization() async {
+    // Üst üste gelen kontrollerde yalnızca en sonuncusu ekranı günceller
+    final gen = ++_checkGen;
     setState(() {
       _isLoading = true;
       _errorMessage = null;
@@ -94,7 +103,7 @@ class _AuthGateState extends State<AuthGate> {
           docExists = data != null;
         } catch (e) {
           debugPrint("AuthGate kullanici belgesi okuma hatası: $e");
-          if (!mounted) return;
+          if (!mounted || gen != _checkGen) return;
           setState(() {
             _errorMessage = e.toString();
             _isLoading = false;
@@ -111,7 +120,7 @@ class _AuthGateState extends State<AuthGate> {
           data = doc.data();
         } catch (e) {
           debugPrint("AuthGate kullanici belgesi okuma hatası: $e");
-          if (!mounted) return;
+          if (!mounted || gen != _checkGen) return;
           setState(() {
             _errorMessage = e.toString();
             _isLoading = false;
@@ -120,49 +129,29 @@ class _AuthGateState extends State<AuthGate> {
         }
       }
 
-      if (!mounted) return;
+      if (!mounted || gen != _checkGen) return;
 
       if (!docExists) {
-        // Belge yokken yönetici bekleyen kullanıcıyı görüp onaylayabilsin
-        // diye {email, olusturmaTarihi} ile ilk kayıt oluşturulur.
-        // 'yetkili' alanı ASLA gönderilmez; hata oluşsa bile yutulur.
+        // Profil belgesi (FCM token vb. için) yoksa oluşturulur; hata yutulur.
+        // 'yetkili' alanı ASLA gönderilmez.
+        final profile = {
+          'email': widget.user.email ?? '',
+          'kullaniciAdi': AuthService.displayName(widget.user.email),
+          'olusturmaTarihi': FieldValue.serverTimestamp(),
+        };
         try {
           if (widget.userDocCreator != null) {
-            await widget.userDocCreator!(widget.user.uid, {
-              'email': widget.user.email ?? '',
-              'olusturmaTarihi': FieldValue.serverTimestamp(),
-            });
+            await widget.userDocCreator!(widget.user.uid, profile);
           } else {
-            await _firestore.collection('kullanicilar').doc(widget.user.uid).set({
-              'email': widget.user.email ?? '',
-              'olusturmaTarihi': FieldValue.serverTimestamp(),
-            });
+            await _firestore.collection('kullanicilar').doc(widget.user.uid).set(profile);
           }
         } catch (e) {
           debugPrint("İlk kullanıcı belgesi oluşturma hatası (yutuldu): $e");
         }
-
-        // Belge yeni oluşturulduğunda kullanıcı henüz yetkili değildir
-        if (!mounted) return;
-        setState(() {
-          _isAuthorized = false;
-          _isLoading = false;
-        });
-        return;
+        if (!mounted || gen != _checkGen) return;
       }
 
-      final isAuth = data != null && data['yetkili'] == true;
-
-      if (!isAuth) {
-        if (!mounted) return;
-        setState(() {
-          _isAuthorized = false;
-          _isLoading = false;
-        });
-        return;
-      }
-
-      // 2. Kullanıcı yetkili ise üye olduğu panelleri çek
+      // 2. Üye olunan panelleri çek (yetki = en az bir panele üyelik)
       final prefs = await SharedPreferences.getInstance();
       List<Panel> panels = [];
 
@@ -180,7 +169,7 @@ class _AuthGateState extends State<AuthGate> {
             panels = cached;
           } else {
             // Ağ hatası ve önbellek de yoksa: hata ekranı + Tekrar Dene
-            if (!mounted) return;
+            if (!mounted || gen != _checkGen) return;
             setState(() {
               _errorMessage = e.toString();
               _isLoading = false;
@@ -190,7 +179,7 @@ class _AuthGateState extends State<AuthGate> {
         } else if (code == 'permission-denied') {
           // Yetki reddedildi: önbellek silinir ve kesinlikle kullanılmaz
           await _panelRepo.clearCachedPanels(prefs, widget.user.uid);
-          if (!mounted) return;
+          if (!mounted || gen != _checkGen) return;
           setState(() {
             _errorMessage = e.toString();
             _isLoading = false;
@@ -198,7 +187,7 @@ class _AuthGateState extends State<AuthGate> {
           return;
         } else {
           // Bilinmeyen veya diğer hata: önbellek kullanılmaz, hata ekranı gösterilir
-          if (!mounted) return;
+          if (!mounted || gen != _checkGen) return;
           setState(() {
             _errorMessage = e.toString();
             _isLoading = false;
@@ -207,9 +196,9 @@ class _AuthGateState extends State<AuthGate> {
         }
       }
 
-      if (!mounted) return;
+      if (!mounted || gen != _checkGen) return;
 
-      // Kullanıcının hiç paneli yoksa onay bekliyor ekranı gösterilir
+      // Kullanıcının hiç paneli yoksa "Bağlı Cihaz Yok" ekranı gösterilir
       if (panels.isEmpty) {
         setState(() {
           _isAuthorized = false;
@@ -231,13 +220,13 @@ class _AuthGateState extends State<AuthGate> {
         await _panelRepo.setSelectedPanelId(prefs, activePanel.id);
       }
 
-      // 4. FCM Kurulumu (YALNIZCA kullanıcı yetkili ve en az bir paneli olduğunda bir kez çalışır)
+      // 4. FCM Kurulumu (YALNIZCA en az bir panel olduğunda bir kez çalışır)
       _sessionFcmService ??= FcmService(
         repository: SolarRepository(firestore: _firestore, paths: PanelPaths(activePanel)),
       );
       _sessionFcmService!.setupFCM();
 
-      if (!mounted) return;
+      if (!mounted || gen != _checkGen) return;
 
       setState(() {
         _isAuthorized = true;
@@ -246,7 +235,7 @@ class _AuthGateState extends State<AuthGate> {
         _isLoading = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || gen != _checkGen) return;
       setState(() {
         _errorMessage = e.toString();
         _isLoading = false;
@@ -255,8 +244,8 @@ class _AuthGateState extends State<AuthGate> {
   }
 
   Future<void> _addDevice() async {
-    final added = await showAddDeviceDialog(context, authService: widget.authService);
-    if (added && mounted) await _checkAuthorization();
+    // Başarılı eklemede AuthService.uyelikDegisti tetiklenir ve paneller yeniden yüklenir
+    await showAddDeviceDialog(context, authService: widget.authService);
   }
 
   String get _displayName => AuthService.displayName(widget.user.email);

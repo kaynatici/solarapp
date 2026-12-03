@@ -6,26 +6,28 @@
 #define WIFI_SSID      "ev-wifi"
 #define WIFI_SIFRE     "wifi-sifresi"
 
-// --- Sunucu ---
-// Firebase proje ID'si (Firebase konsolu > Proje ayarları)
-#define FIREBASE_PROJE_ID  "proje-id"
-#define FUNCTIONS_BOLGE    "europe-west1"
+// --- Firebase ---
+// Firebase konsolu > Proje ayarları > Genel: "Proje kimliği" ve "Web API anahtarı".
+// API anahtarı gizli değildir (uygulamada da bulunur); güvenliği Firestore kuralları sağlar.
+#define FIREBASE_PROJE_ID  "solar-6422e"
+#define FIREBASE_API_KEY   "AIza..."
 
 // --- Cihaz kimliği ---
 // CIHAZ_ID: 4-40 karakter; harf, rakam, - ve _. Uygulamada kayıt olurken bunu girersiniz.
 #define CIHAZ_ID         "SOLAR-0001"
-// CIHAZ_ANAHTARI: en az 16 karakter, rastgele ve gizli. Cihazın sunucuya kimliğini kanıtlar.
+// CIHAZ_ANAHTARI: en az 16 karakter, rastgele ve gizli. Cihazın Firebase hesabının şifresidir.
+//   İlk açılışta cihaz-<id>@solarapp.local hesabı bu şifreyle oluşturulur; sonra değiştirilemez.
 //   PowerShell ile üretmek için:  [guid]::NewGuid().ToString("N")
 #define CIHAZ_ANAHTARI   "buraya-en-az-16-karakterlik-rastgele-anahtar"
-// ESLESTIRME_KODU: en az 6 karakter. Uygulamada kayıt olurken / cihaz eklerken girilir.
-#define ESLESTIRME_KODU  "482915"
+// ESLESTIRME_KODU: 8-64 karakter. Uygulamada kayıt olurken / cihaz eklerken girilir.
+//   Bilen herkes panelinizi görebilir; tahmin edilmesi zor bir şey seçin.
+#define ESLESTIRME_KODU  "Gunes-7391-Kod"
 
-// --- Panel bilgileri (yalnızca ilk kayıtta kullanılır) ---
+// --- Panel bilgileri (ad ve konum yalnızca ilk kayıtta kullanılır) ---
 #define PANEL_ADI   "Çatı Paneli"
 #define PANEL_ENLEM   39.92
 #define PANEL_BOYLAM  32.85
-// Panelin etiket gücü (W). Ör. 12 V × 0,15 A ≈ 1,8 W. "Üretim durdu" uyarısı ve
-// beklenen üretim hesabı buna göre ölçeklenir.
+// Panelin etiket gücü (W). Ör. 12 V × 0,15 A ≈ 1,8 W.
 #define PANEL_GUCU_W  1.8
 
 // --- Ölçüm ---

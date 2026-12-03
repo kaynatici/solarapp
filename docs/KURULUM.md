@@ -1,27 +1,23 @@
-# Kurulum: kendi Firebase projeniz + ESP32
+# Kurulum: kendi Firebase projeniz + ESP32 (ücretsiz Spark planı)
 
-Bu rehber uygulamayı **size ait** yeni bir Firebase projesine taşır, sunucu
-fonksiyonlarını yükler ve ESP32'yi bağlar. Komutlar Windows **PowerShell** içindir
-(WSL gerekmez). Eski projedeki (`gunesproje2`) veriler taşınmaz.
+Bu rehber uygulamayı **size ait** Firebase projesine (ör. `solar-6422e`) bağlar ve
+ESP32'yi çalıştırır. **Kart veya ödeme gerekmez**: sunucu kodu (Cloud Functions)
+yoktur, ESP32 ölçümleri doğrudan Firestore'a yazar, güvenliği `firestore.rules` sağlar.
+Komutlar Windows **PowerShell** içindir. Eski projedeki (`gunesproje2`) veriler taşınmaz.
 
-## 1. Firebase projesini oluşturun
+## 1. Firebase projesi
 
-1. <https://console.firebase.google.com> > **Proje ekle**. Ad örneğin `solar-kaynatici`.
-   Oluşan **proje ID**'sini not edin (ör. `solar-kaynatici-1a2b3`).
-2. **Build > Firestore Database > Create database**
-   - Konum: **europe-west1 (Belgium)**. Sonradan değiştirilemez.
-   - "Production mode" seçin (kuralları biz yükleyeceğiz).
-3. **Build > Authentication > Get started > Sign-in method > Email/Password** > Enable.
-   (Uygulamadaki kullanıcı adları arka planda `ad@solarapp.local` e-postasına çevrilir.)
-4. **Blaze planına geçin**: sol alttaki **Spark** > **Upgrade** > kart ekleyin.
-   - Ardından <https://console.cloud.google.com/billing> > **Budgets & alerts** >
-     örneğin **50 TL** bütçe ve %50/%90/%100 e-posta uyarısı oluşturun.
-   - Tek cihaz için beklenen kullanım ücretsiz kotanın çok altındadır (günde ~150
-     fonksiyon çağrısı, birkaç bin Firestore işlemi).
+1. <https://console.firebase.google.com> > projeniz (ör. `solar-6422e`).
+2. **Build > Firestore Database**: veritabanı **europe-west1** konumunda, "Production mode".
+3. **Build > Authentication > Get started > Sign-in method > Email/Password** > **Enable** > Save.
+   Hem kullanıcılar (`ad@solarapp.local`) hem cihazlar (`cihaz-<id>@solarapp.local`)
+   bu yöntemle giriş yapar.
+4. **Proje ayarları (dişli) > Genel**: **Proje kimliği** ve **Web API anahtarı**'nı not edin
+   (Web API anahtarı görünmüyorsa 2. adımdan sonra görünür).
 
-## 2. Uygulamayı yeni projeye bağlayın
+## 2. Uygulamayı projeye bağlayın
 
-Proje klasöründe (`solar_app`), en güncel kodu çektikten sonra:
+Proje klasöründe (`solar_app`):
 
 ```powershell
 git pull
@@ -36,127 +32,152 @@ dart pub global activate flutterfire_cli
 ```
 
 ```powershell
-flutterfire configure --project=PROJE_ID
+flutterfire configure --project=solar-6422e
 ```
 
-Platform sorusunda kullandıklarınızı (android, web, windows...) seçin. Bu komut
+Platform sorusunda kullandıklarınızı (android, web...) seçin. Bu komut
 `lib/firebase_options.dart`, `android/app/google-services.json` ve `firebase.json`
-içindeki proje bilgilerini yeni projeyle değiştirir.
+içindeki proje bilgilerini günceller.
 
 ```powershell
-firebase use --add PROJE_ID
+firebase use solar-6422e
 ```
 
-Takma ad sorulursa `default` yazın.
-
-## 3. Sunucuyu yükleyin
+## 3. Güvenlik kurallarını yükleyin
 
 ```powershell
-cd functions; npm install; cd ..
+firebase deploy --only "firestore:rules,firestore:indexes"
 ```
 
-```powershell
-firebase deploy --only "firestore:rules,firestore:indexes,functions"
-```
-
-İlk dağıtımda Google birkaç API'yi (Cloud Functions, Cloud Build, Artifact Registry,
-Cloud Scheduler) etkinleştirir; 5-10 dakika sürebilir. Hata alırsanız komutu bir kez
-daha çalıştırın. Sonunda şuna benzer bir adres görürsünüz:
-
-```
-Function URL (olcumGonder(europe-west1)): https://olcumgonder-xxxxx-ew.a.run.app
-```
-
-ESP32 kodu `https://europe-west1-PROJE_ID.cloudfunctions.net/olcumGonder` adresini
-kullanır; bu adres de aynı fonksiyona gider.
+Bu, Spark planında çalışır. Kurallar yüklenmeden ESP32 de uygulama da veri yazamaz.
 
 ## 4. ESP32'yi hazırlayın
 
-1. Arduino IDE > **Tercihler > Ek kart yöneticisi URL'leri**:
-   `https://espressif.github.io/arduino-esp32/package_esp32_index.json`
-   Ardından **Kart Yöneticisi**'nden **esp32 by Espressif Systems** kurun.
-2. **Kütüphane Yöneticisi**'nden (yalnızca kullandığınız sensörler için):
-   `INA226` (Rob Tillaart), `BH1750` (Christopher Laws), `Adafruit AHTX0`,
-   `OneWire`, `DallasTemperature`.
-   Bağlantı: INA226, BH1750 ve AHT20 aynı I2C hattına (SDA → GPIO21, SCL → GPIO22, 3V3, GND);
-   DS18B20 veri ucu GPIO4'e, 4,7 kΩ ile 3V3'e. Panel akımı INA226'nın IN+ → IN- yolundan geçer.
-3. `esp32/solar_cihaz/config.example.h` dosyasını aynı klasöre **`config.h`** adıyla
-   kopyalayıp düzenleyin:
+`esp32/solar_cihaz/` bir **örnektir**; kendi donanımınıza göre uyarlayın. Önemli olan
+aşağıdaki [veri protokolü](#cihaz-veri-protokolü)dür.
+
+1. Arduino IDE'ye **esp32 by Espressif Systems** kartını ve kullandığınız sensör
+   kütüphanelerini kurun (`solar_cihaz.ino` başındaki listede).
+2. `config.example.h`'yi aynı klasöre **`config.h`** adıyla kopyalayıp düzenleyin:
    - `WIFI_SSID`, `WIFI_SIFRE`
-   - `FIREBASE_PROJE_ID`: 1. adımdaki proje ID
-   - `CIHAZ_ID`: ör. `SOLAR-0001`
-   - `CIHAZ_ANAHTARI`: rastgele, en az 16 karakter. Üretmek için:
+   - `FIREBASE_PROJE_ID` (ör. `solar-6422e`) ve `FIREBASE_API_KEY` (1. adım, 4. madde)
+   - `CIHAZ_ID`: ör. `SOLAR-0001` (harf, rakam, `-`, `_`)
+   - `CIHAZ_ANAHTARI`: rastgele, en az 16 karakter; cihaz hesabının şifresidir:
      ```powershell
      [guid]::NewGuid().ToString("N")
      ```
-   - `ESLESTIRME_KODU`: en az 6 karakter, ör. `482915`
-   - `PANEL_ADI`, `PANEL_ENLEM`, `PANEL_BOYLAM`
-   - `PANEL_GUCU_W`: panel etiket gücü, ör. 12 V × 0,15 A ≈ `1.8`. "Üretim durdu"
-     uyarısı ve beklenen üretim buna göre ölçeklenir.
-   - Kullanmadığınız sensörleri `0` yapın. Akım/gerilim (`SENSOR_INA226` veya kendi
-     okuma kodunuz) zorunludur.
+   - `ESLESTIRME_KODU`: 8-64 karakter. Uygulamada kayıt olurken girilir; bilen herkes
+     panele bağlanabilir.
+   - `PANEL_ADI`, `PANEL_ENLEM`, `PANEL_BOYLAM`, `PANEL_GUCU_W` (ör. 12 V × 0,15 A ≈ `1.8`)
    `config.h` `.gitignore`'dadır; GitHub'a gönderilmez.
-4. `esp32/solar_cihaz/solar_cihaz.ino`'yu açın, kart olarak **ESP32 Dev Module** seçip
-   yükleyin. **Seri Monitör** (115200) açıkken her ölçüm aralığının sonunda
-   `[http] 200 {"kabul":1,...,"yeniCihaz":true}` görmelisiniz. İlk yanıtta
-   `yeniCihaz: true` cihazın kaydolduğunu gösterir.
-
-Kendi sensör okuma kodunuz varsa `ornekAl()` fonksiyonunu ona göre değiştirmeniz
-yeterlidir; gönderim, tamponlama ve yeniden deneme kısmı aynı kalır.
-
-### Gönderilen veri
-
-```http
-POST /olcumGonder
-X-Cihaz-Id: SOLAR-0001
-Authorization: Bearer <CIHAZ_ANAHTARI>
-Content-Type: application/json
-
-{"olcumler":[{"akim":2.1,"gerilim":18.4,"guc":38.6,"isinim":640,"panel_sicaklik":41.2,
-  "ortam_sicaklik":27.5,"ortam_nem":38,"zaman":1764750000}],
- "eslestirmeKodu":"482915","ad":"Çatı Paneli","enlem":39.92,"boylam":32.85,"aralikDk":10,
- "kapasiteW":1.8}
-```
-
-`akim` ve `gerilim` zorunlu; `zaman` Unix saniyesi (UTC) ve son 7 gün içinde olmalı,
-yoksa sunucu kendi saatini kullanır. Tek istekte en fazla 200 ölçüm gönderilebilir.
-
-Elle denemek için (PowerShell):
-
-```powershell
-$h = @{ "X-Cihaz-Id" = "SOLAR-0001"; "Authorization" = "Bearer ANAHTAR" }
-```
-
-```powershell
-Invoke-RestMethod -Method Post -Uri "https://europe-west1-PROJE_ID.cloudfunctions.net/olcumGonder" -Headers $h -ContentType "application/json" -Body '{"akim":1.5,"gerilim":18,"eslestirmeKodu":"482915"}'
-```
+3. Yükleyip **Seri Monitör**'ü (115200) açın. İlk ölçüm aralığının sonunda:
+   ```
+   [auth] cihaz hesabı oluşturuldu
+   [kayit] hazır. Uygulamada Cihaz ID: SOLAR-0001, ...
+   [firestore] 200 (1 ölçüm)
+   ```
+   Sonraki açılışlarda `[auth] giriş yapıldı` görünür.
 
 ## 5. Uygulamada hesap açın
 
 1. `flutter run` (veya APK'yı kurun).
 2. Giriş ekranında **"Hesabınız yok mu? Cihaz ID ile kayıt olun"**.
 3. Kullanıcı adı, şifre, `CIHAZ_ID` ve `ESLESTIRME_KODU` girin. Cihaz en az bir kez
-   veri göndermiş olmalıdır; yoksa "cihaz bulunamadı" hatası alırsınız.
-4. Sonraki girişlerde yalnızca kullanıcı adı + şifre yeterlidir. Başka bir ESP32
-   eklemek için: **Ayarlar > Hesap ve Oturum > Cihaz Ekle**.
+   bağlanmış olmalıdır.
+4. Sonraki girişlerde kullanıcı adı + şifre yeterlidir. Başka bir ESP32 eklemek için:
+   **Ayarlar > Hesap ve Oturum > Cihaz Ekle**.
+
+## Cihaz veri protokolü
+
+Kendi cihaz kodunuzu yazıyorsanız (ESP32, Raspberry Pi, ...) yalnızca şunlar gerekir.
+Tüm istekler HTTPS + JSON'dur.
+
+### 1. Giriş (Firebase Auth REST)
+
+```http
+POST https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=<WEB_API_KEY>
+{"email":"cihaz-solar-0001@solarapp.local","password":"<CIHAZ_ANAHTARI>","returnSecureToken":true}
+```
+
+- E-posta: `cihaz-` + cihaz ID'sinin **küçük harfli** hâli + `@solarapp.local`.
+- Hesap yoksa (`EMAIL_NOT_FOUND` / `INVALID_LOGIN_CREDENTIALS`) aynı gövdeyle
+  `accounts:signUp` çağrılır. `EMAIL_EXISTS` dönerse ID başka bir anahtarla alınmıştır.
+- Yanıttaki `idToken` 1 saat geçerlidir; sonraki isteklerde
+  `Authorization: Bearer <idToken>` başlığı kullanılır. Süresi dolunca (HTTP 401) yeniden giriş yapılır.
+
+### 2. Kayıt (her açılışta bir kez)
+
+Yazmalar `POST https://firestore.googleapis.com/v1/projects/<PROJE>/databases/(default)/documents:commit`
+ile `{"writes":[...]}` gövdesinde gönderilir (ya hepsi ya hiçbiri uygulanır).
+
+| Belge | Alanlar | Kural |
+| --- | --- | --- |
+| `cihazlar/{ID}` | `eslestirmeKodu` (8-64 karakter), `olusturma` | Yalnızca cihaz okur/yazar |
+| `paneller/{ID}` (yoksa) | `ad`, `cihazId` (= ID), `enlem`, `boylam`, `kapasiteW`, `olcumAraligiDk`, `uyeUidler: []`, `olusturmaTarihi` | Cihaz oluşturur; üye eklenemez |
+| `paneller/{ID}` (varsa) | yalnızca `kapasiteW`, `olcumAraligiDk`, `sonOlcum`, `sonOlcumMs` (+ `ad`, `enlem`, `boylam`) güncellenebilir | |
+
+### 3. Ölçüm
+
+`paneller/{ID}/dakikalik/{rastgele}` belgesi, `currentDocument: {exists: false}` ile:
+
+| Alan | Tür | Aralık |
+| --- | --- | --- |
+| `akim` | sayı (A), zorunlu | −100 … 100 |
+| `gerilim` | sayı (V), zorunlu | 0 … 1000 |
+| `guc` | sayı (W), zorunlu | −100000 … 100000 |
+| `isinim` | sayı (W/m²) | 0 … 2000 |
+| `panel_sicaklik` | sayı (°C) | −50 … 120 |
+| `ortam_sicaklik` | sayı (°C) | −50 … 70 |
+| `ortam_nem` | sayı (%) | 0 … 100 |
+| `zaman_damgasi` | timestamp (UTC), zorunlu | son 7 gün ile şimdi + 5 dk arası |
+
+Başka alan kabul edilmez. Cihazın saati yoksa `zaman_damgasi` yerine
+`updateTransforms: [{"fieldPath":"zaman_damgasi","setToServerValue":"REQUEST_TIME"}]`
+kullanılır. Aynı istekte panelin `sonOlcum` (sunucu saati) ve `sonOlcumMs` alanları
+güncellenir. Örnek bir ölçüm yazması:
+
+```json
+{"update":{"name":"projects/solar-6422e/databases/(default)/documents/paneller/SOLAR-0001/dakikalik/1764750000-3fa2c1d0",
+  "fields":{"akim":{"doubleValue":0.12},"gerilim":{"doubleValue":11.9},"guc":{"doubleValue":1.43},
+            "isinim":{"doubleValue":650},"panel_sicaklik":{"doubleValue":41.5},
+            "zaman_damgasi":{"timestampValue":"2025-12-03T08:20:00Z"}}},
+ "currentDocument":{"exists":false}}
+```
+
+Kurallar reddederse HTTP 403 döner: değerlerden biri aralık dışında veya panel kaydı eksiktir.
 
 ## Sorun giderme
 
 | Belirti | Sebep / çözüm |
 | --- | --- |
-| Seri monitörde `[http] 401` | `CIHAZ_ANAHTARI`, cihazın ilk kaydındakinden farklı. Firestore'da `cihazlar/<ID>` belgesini silip cihazı yeniden başlatın (cihaz yeniden kaydolur). |
-| `[http] 403` | İlk kayıtta eşleştirme kodu eksik veya 6 karakterden kısa. |
-| `[http] -1` / bağlantı hatası | WiFi veya DNS; cihaz veriyi tamponda tutar ve 30 sn'den 15 dk'ya kadar artan aralıklarla yeniden dener. |
-| Uygulamada "Çok fazla hatalı deneme" | 10 yanlış eşleştirme kodu: cihaz 1 saat kilitli. |
-| Saat 1970 görünüyor | NTP'ye ulaşılamadı; sunucu kendi saatini kullanır, veri kaybolmaz. |
-| "Bağlantı kesildi" bildirimi | 30 dakikadır cihazdan veri gelmedi. |
+| `[auth] ... CONFIGURATION_NOT_FOUND` / `OPERATION_NOT_ALLOWED` | Authentication'da Email/Password etkin değil (1. adım). |
+| `[auth] API key not valid` | `FIREBASE_API_KEY` yanlış. |
+| `CIHAZ_ANAHTARI yanlış` | Bu ID ilk kez başka bir anahtarla kaydedilmiş. Firebase konsolu > Authentication'da `cihaz-<id>@solarapp.local` kullanıcısını silip cihazı yeniden başlatın. |
+| `[firestore] 403` | Kurallar yüklenmemiş (3. adım) veya değerler aralık dışında. |
+| `-1` / bağlantı hatası | WiFi veya DNS; cihaz veriyi tamponda tutar ve 30 sn'den 15 dk'ya kadar artan aralıklarla yeniden dener. |
+| Uygulamada "Cihaz ID veya eşleştirme kodu hatalı" | ID/kod yanlış ya da cihaz henüz hiç bağlanmamış. |
+| Saat 1970 görünüyor | NTP'ye ulaşılamadı; Firestore sunucu saati kullanılır, veri kaybolmaz. |
+
+## Spark planında olmayanlar
+
+- **Uygulama kapalıyken push bildirimi** gönderilemez (sunucu kodu gerektirir). Uyarılar
+  (verim düşük, veri gecikmesi) uygulama açıldığında gösterilir.
+- Saatlik/günlük özetleri ve kalibrasyonu uygulama hesaplayıp kaydeder; bu yüzden
+  uygulama birkaç günde bir açılmalıdır (en fazla 48 saat geriye özet çıkarılır,
+  raporlar her durumda ham veriden doğru hesaplanır).
+- Ücretsiz kota: günde 50.000 okuma, 20.000 yazma. Varsayılan 10 dakikalık ölçümle tek
+  cihaz günde ~300 yazma yapar (1 dakikalıkta ~2.900).
+
+Daha önceki Cloud Functions sürümü git geçmişindedir (`main`, `e704810`); Blaze planına
+geçerseniz geri getirilebilir.
 
 ## Güvenlik notları
 
-- Cihaz anahtarı ve eşleştirme kodu Firestore'da yalnızca SHA-256 özeti olarak tutulur;
-  `cihazlar` koleksiyonu istemcilere tamamen kapalıdır.
-- Bir cihaz ID'si **ilk veri gönderen** tarafından sahiplenilir. Cihazı ilk kez
-  çalıştırmadan önce ID'yi başkalarıyla paylaşmayın.
+- Eşleştirme kodu `cihazlar/{ID}` belgesinde düz metin durur ama bu belgeyi **yalnızca
+  cihazın kendisi** okuyabilir; kullanıcıların girdiği kod kurallar içinde karşılaştırılır.
+- Bir cihaz ID'si **ilk kez bağlanan** tarafından sahiplenilir. Cihazı ilk kez
+  çalıştırmadan önce ID'yi paylaşmayın.
+- "cihaz-" ile başlayan kullanıcı adları uygulamada yasaktır.
 - Varsayılan ESP32 kodu sunucu sertifikasını doğrulamaz (`setInsecure`). Bağlantı
   şifrelidir ama aynı ağdaki biri araya girerse anahtarı görebilir. Daha güvenli
-  kullanım için `config.h`'de `KOK_SERTIFIKA_KULLAN`'ı açın (açıklama dosyada).
+  kullanım için `config.h`'de `KOK_SERTIFIKA_KULLAN`'ı açın.

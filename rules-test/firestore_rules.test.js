@@ -1,5 +1,8 @@
+/**
+ * Spark planı güvenlik kuralları testleri (Firestore emülatörü, port 8080):
+ *   firebase emulators:exec --only firestore "cd rules-test && npm test"
+ */
 const { describe, it, before, after, beforeEach } = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const {
@@ -7,551 +10,256 @@ const {
   assertFails,
   assertSucceeds,
 } = require('@firebase/rules-unit-testing');
+const {
+  doc, getDoc, setDoc, updateDoc, addDoc, collection, writeBatch, getDocs, query, where,
+  arrayUnion, serverTimestamp, Timestamp, deleteDoc,
+} = require('firebase/firestore');
 
-const PROJECT_ID = 'gunesproje2';
+const PROJECT_ID = 'demo-solar';
+const CIHAZ = 'SOLAR-AB12';
+const KOD = 'Kod-48291537';
 
-describe('Firestore Güvenlik Kuralları Testleri', () => {
-  let testEnv;
+const cihazAuth = (id = CIHAZ) => ({ email: `cihaz-${id.toLowerCase()}@solarapp.local` });
+
+describe('Firestore güvenlik kuralları (Spark)', () => {
+  let env;
 
   before(async () => {
-    const rules = fs.readFileSync(path.resolve(__dirname, '../firestore.rules'), 'utf8');
-    testEnv = await initializeTestEnvironment({
+    env = await initializeTestEnvironment({
       projectId: PROJECT_ID,
       firestore: {
-        rules: rules,
+        rules: fs.readFileSync(path.resolve(__dirname, '../firestore.rules'), 'utf8'),
         host: '127.0.0.1',
         port: 8080,
       },
     });
   });
 
-  after(async () => {
-    if (testEnv) {
-      await testEnv.cleanup();
-    }
+  after(async () => env && env.cleanup());
+  beforeEach(async () => env.clearFirestore());
+
+  const cihazDb = (id = CIHAZ) => env.authenticatedContext(`cihaz-uid-${id}`, cihazAuth(id)).firestore();
+  const kullaniciDb = (uid) => env.authenticatedContext(uid, { email: `${uid}@solarapp.local` }).firestore();
+  const misafirDb = () => env.unauthenticatedContext().firestore();
+
+  const yeniPanel = (extra = {}) => ({
+    ad: 'Çatı', enlem: 39.9, boylam: 32.8, olcumAraligiDk: 1, kapasiteW: 1.8,
+    uyeUidler: [], cihazId: CIHAZ, olusturmaTarihi: serverTimestamp(), ...extra,
   });
 
-  beforeEach(async () => {
-    if (testEnv) {
-      await testEnv.clearFirestore();
-    }
+  async function cihazKur() {
+    const db = cihazDb();
+    const b = writeBatch(db);
+    b.set(doc(db, 'cihazlar', CIHAZ), { eslestirmeKodu: KOD, olusturma: serverTimestamp() });
+    b.set(doc(db, 'paneller', CIHAZ), yeniPanel());
+    await assertSucceeds(b.commit());
+  }
+
+  function katil(uid, kod = KOD, panelId = CIHAZ) {
+    const db = kullaniciDb(uid);
+    const b = writeBatch(db);
+    b.set(doc(db, `paneller/${panelId}/uyelikler/${uid}`), { kod, zaman: serverTimestamp() });
+    b.update(doc(db, 'paneller', panelId), { uyeUidler: arrayUnion(uid) });
+    return b.commit();
+  }
+
+  const olcum = (extra = {}) => ({
+    akim: 0.12, gerilim: 11.8, guc: 1.4, isinim: 650, panel_sicaklik: 41,
+    ortam_sicaklik: 27, ortam_nem: 45, zaman_damgasi: serverTimestamp(), ...extra,
   });
 
-  describe('1. sensorVerisi ve bildirimler Koleksiyonu Okuma Yetkileri', () => {
-    it('Giriş yapmamış misafir kullanıcı sensorVerisi veya bildirimler okuyamaz', async () => {
-      const unauthedDb = testEnv.unauthenticatedContext().firestore();
-      await assertFails(unauthedDb.collection('sensorVerisi').doc('olcumler').get());
-      await assertFails(unauthedDb.collection('bildirimler').doc('bildirim1').get());
+  describe('Cihaz kaydı', () => {
+    it('cihaz kendi belgelerini oluşturur ve okur', async () => {
+      await cihazKur();
+      await assertSucceeds(getDoc(doc(cihazDb(), 'cihazlar', CIHAZ)));
+      await assertSucceeds(getDoc(doc(cihazDb(), 'paneller', CIHAZ)));
     });
 
-    it('Giriş yapmış ancak yetkili olmayan (yetkili == false veya tanımsız) kullanıcı okuyamaz', async () => {
-      await testEnv.withSecurityRulesDisabled(async (adminContext) => {
-        const adminDb = adminContext.firestore();
-        await adminDb.collection('kullanicilar').doc('user_yetkisiz').set({
-          email: 'yetkisiz@test.com',
-          yetkili: false,
-        });
-      });
-
-      const userDb = testEnv.authenticatedContext('user_yetkisiz').firestore();
-      await assertFails(userDb.collection('sensorVerisi').doc('olcumler').get());
-      await assertFails(userDb.collection('bildirimler').doc('bildirim1').get());
+    it('başka bir cihaz ID için belge oluşturamaz', async () => {
+      const db = cihazDb('BASKA-1');
+      await assertFails(setDoc(doc(db, 'cihazlar', CIHAZ), { eslestirmeKodu: KOD }));
+      await assertFails(setDoc(doc(db, 'paneller', CIHAZ), yeniPanel()));
     });
 
-    it('Giriş yapmış VE yetkili == true olan kullanıcı sensorVerisi ve bildirimler okuyabilir', async () => {
-      await testEnv.withSecurityRulesDisabled(async (adminContext) => {
-        const adminDb = adminContext.firestore();
-        await adminDb.collection('kullanicilar').doc('user_yetkili').set({
-          email: 'yetkili@test.com',
-          yetkili: true,
-        });
-        await adminDb.collection('sensorVerisi').doc('olcumler').collection('dakikalik').doc('doc1').set({
-          guc: 1000,
-        });
-        await adminDb.collection('bildirimler').doc('bildirim1').set({
-          baslik: 'Uyarı',
-          okundu: false,
-        });
-      });
-
-      const userDb = testEnv.authenticatedContext('user_yetkili').firestore();
-      await assertSucceeds(userDb.collection('sensorVerisi').doc('olcumler').collection('dakikalik').doc('doc1').get());
-      await assertSucceeds(userDb.collection('bildirimler').doc('bildirim1').get());
-    });
-  });
-
-  describe('2. bildirimler Güncelleme Kuralı', () => {
-    it('Yetkili kullanıcı SADECE okundu: true yapabilir', async () => {
-      await testEnv.withSecurityRulesDisabled(async (adminContext) => {
-        const adminDb = adminContext.firestore();
-        await adminDb.collection('kullanicilar').doc('user_yetkili').set({ yetkili: true });
-        await adminDb.collection('bildirimler').doc('bildirim1').set({
-          baslik: 'Güneş Paneli Uyarısı',
-          mesaj: 'Güç düşüşü',
-          okundu: false,
-        });
-      });
-
-      const userDb = testEnv.authenticatedContext('user_yetkili').firestore();
-
-      // Başarılı: Yalnızca okundu: true yapma
-      await assertSucceeds(
-        userDb.collection('bildirimler').doc('bildirim1').update({ okundu: true })
-      );
-
-      // Başarısız: okundu: false yapmaya çalışma
-      await assertFails(
-        userDb.collection('bildirimler').doc('bildirim1').update({ okundu: false })
-      );
-
-      // Başarısız: Başka bir alanı (mesaj) değiştirmeye çalışma
-      await assertFails(
-        userDb.collection('bildirimler').doc('bildirim1').update({ okundu: true, mesaj: 'Hacked' })
-      );
+    it('kısa eşleştirme kodu ve önceden üyeli panel reddedilir', async () => {
+      await assertFails(setDoc(doc(cihazDb(), 'cihazlar', CIHAZ), { eslestirmeKodu: '1234' }));
+      await assertFails(setDoc(doc(cihazDb(), 'paneller', CIHAZ), yeniPanel({ uyeUidler: ['saldirgan'] })));
+      await assertFails(setDoc(doc(cihazDb(), 'paneller', CIHAZ), yeniPanel({ kalibrasyon: { a: 1, b: 1 } })));
     });
 
-    it('Yetkisiz kullanıcı bildirimleri güncelleyemez', async () => {
-      await testEnv.withSecurityRulesDisabled(async (adminContext) => {
-        const adminDb = adminContext.firestore();
-        await adminDb.collection('kullanicilar').doc('user_yetkisiz').set({ yetkili: false });
-        await adminDb.collection('bildirimler').doc('bildirim1').set({ okundu: false });
-      });
+    it('kullanıcı ve misafir eşleştirme kodunu okuyamaz', async () => {
+      await cihazKur();
+      await assertFails(getDoc(doc(kullaniciDb('u1'), 'cihazlar', CIHAZ)));
+      await assertFails(getDoc(doc(misafirDb(), 'cihazlar', CIHAZ)));
+      await katil('u1');
+      await assertFails(getDoc(doc(kullaniciDb('u1'), 'cihazlar', CIHAZ)));
+    });
 
-      const userDb = testEnv.authenticatedContext('user_yetkisiz').firestore();
-      await assertFails(
-        userDb.collection('bildirimler').doc('bildirim1').update({ okundu: true })
-      );
+    it('cihaz ID büyük/küçük harf duyarsız eşleşir', async () => {
+      const db = env.authenticatedContext('x', { email: 'cihaz-solar-ab12@solarapp.local' }).firestore();
+      await assertSucceeds(setDoc(doc(db, 'cihazlar', 'SOLAR-AB12'), { eslestirmeKodu: KOD }));
     });
   });
 
-  describe('3. kullanicilar/{userId} Güvenlik ve Kendini Yetkilendirme Engeli', () => {
-    it('Kullanıcı ilk kayıtta fcmToken, email, sonGuncelleme ile kendi belgesini oluşturabilir', async () => {
-      const userDb = testEnv.authenticatedContext('user_new').firestore();
-      await assertSucceeds(
-        userDb.collection('kullanicilar').doc('user_new').set({
-          fcmToken: 'token_abc_123',
-          email: 'user_new@test.com',
-          sonGuncelleme: new Date(),
-        })
-      );
+  describe('Eşleştirme (üyelik)', () => {
+    it('doğru kodla katılan kullanıcı paneli ve ölçümleri okur', async () => {
+      await cihazKur();
+      await assertSucceeds(katil('u1'));
+      const p = await assertSucceeds(getDoc(doc(kullaniciDb('u1'), 'paneller', CIHAZ)));
+      if (JSON.stringify(p.data().uyeUidler) !== '["u1"]') throw new Error('uyeUidler yanlış');
+      await assertSucceeds(getDocs(collection(kullaniciDb('u1'), `paneller/${CIHAZ}/dakikalik`)));
+      await assertSucceeds(getDocs(query(collection(kullaniciDb('u1'), 'paneller'),
+        where('uyeUidler', 'array-contains', 'u1'))));
     });
 
-    it('AuthGate senaryosu: Belge yokken yetkisiz kullanıcı {email, olusturmaTarihi} ile create edebilir, {yetkili: true} ile edemez', async () => {
-      const userDb = testEnv.authenticatedContext('user_pending').firestore();
-
-      // Başarılı: Belge yokken email ve olusturmaTarihi ile create edebilmeli
-      await assertSucceeds(
-        userDb.collection('kullanicilar').doc('user_pending').set({
-          email: 'pending@test.com',
-          olusturmaTarihi: new Date(),
-        })
-      );
-
-      // Başarısız: Yeni kullanıcı create ederken yetkili: true gönderirse kural engellemeli
-      const hackerDb = testEnv.authenticatedContext('user_new_hacker').firestore();
-      await assertFails(
-        hackerDb.collection('kullanicilar').doc('user_new_hacker').set({
-          email: 'hacker@test.com',
-          olusturmaTarihi: new Date(),
-          yetkili: true,
-        })
-      );
+    it('yanlış kodla katılamaz, paneli okuyamaz', async () => {
+      await cihazKur();
+      await assertFails(katil('u1', 'yanlis-kod-123'));
+      await assertFails(getDoc(doc(kullaniciDb('u1'), 'paneller', CIHAZ)));
+      await assertFails(getDocs(collection(kullaniciDb('u1'), `paneller/${CIHAZ}/dakikalik`)));
     });
 
-    it('Kullanıcı oluşturma (create) sırasında yetkili alanını GÖNDEREMEZ (kendini yetkilendiremez)', async () => {
-      const userDb = testEnv.authenticatedContext('user_hacker').firestore();
-      await assertFails(
-        userDb.collection('kullanicilar').doc('user_hacker').set({
-          fcmToken: 'token_hacker',
-          yetkili: true,
-        })
-      );
-      await assertFails(
-        userDb.collection('kullanicilar').doc('user_hacker').set({
-          fcmToken: 'token_hacker',
-          yetkili: false,
-        })
-      );
+    it('üyelik belgesi olmadan kendini listeye ekleyemez', async () => {
+      await cihazKur();
+      await assertFails(updateDoc(doc(kullaniciDb('u1'), 'paneller', CIHAZ), { uyeUidler: arrayUnion('u1') }));
     });
 
-    it('cihazlar koleksiyonu (anahtar özetleri) istemciye tamamen kapalıdır', async () => {
-      await testEnv.withSecurityRulesDisabled(async (adminContext) => {
-        await adminContext.firestore().collection('cihazlar').doc('SOLAR-1').set({ anahtarHash: 'x', panelId: 'SOLAR-1' });
-        await adminContext.firestore().collection('kullanicilar').doc('sahip').set({ yetkili: true });
-      });
-      const db = testEnv.authenticatedContext('sahip').firestore();
-      await assertFails(db.collection('cihazlar').doc('SOLAR-1').get());
-      await assertFails(db.collection('cihazlar').doc('SOLAR-2').set({ anahtarHash: 'y' }));
-      await assertFails(testEnv.unauthenticatedContext().firestore().collection('cihazlar').doc('SOLAR-1').get());
+    it('başkasını ekleyemez, başka adına üyelik açamaz', async () => {
+      await cihazKur();
+      const db = kullaniciDb('u1');
+      const b = writeBatch(db);
+      b.set(doc(db, `paneller/${CIHAZ}/uyelikler/u1`), { kod: KOD });
+      b.update(doc(db, 'paneller', CIHAZ), { uyeUidler: arrayUnion('u1', 'u2') });
+      await assertFails(b.commit());
+      await assertFails(setDoc(doc(db, `paneller/${CIHAZ}/uyelikler/u2`), { kod: KOD }));
     });
 
-    it('Günlük özetleri yalnızca panel üyeleri okuyabilir, kimse yazamaz', async () => {
-      await testEnv.withSecurityRulesDisabled(async (adminContext) => {
-        const adminDb = adminContext.firestore();
-        await adminDb.collection('paneller').doc('panel_ozet').set({ ad: 'Ö', uyeUidler: ['uye'] });
-        await adminDb.collection('paneller').doc('panel_ozet').collection('gunluk').doc('2025-01-01').set({ enerjiKwh: 1 });
-        await adminDb.collection('sensorVerisi').doc('olcumler').collection('gunluk').doc('2025-01-01').set({ enerjiKwh: 1 });
-        await adminDb.collection('kullanicilar').doc('uye').set({ yetkili: true });
-      });
-      const uye = testEnv.authenticatedContext('uye').firestore();
-      const yabanci = testEnv.authenticatedContext('yabanci').firestore();
-      const ozet = (db) => db.collection('paneller').doc('panel_ozet').collection('gunluk').doc('2025-01-01');
-
-      await assertSucceeds(ozet(uye).get());
-      await assertFails(ozet(yabanci).get());
-      await assertFails(ozet(uye).set({ enerjiKwh: 999 }));
-      // Eski yol: yetkili kullanıcı okuyabilir, yazamaz
-      await assertSucceeds(uye.collection('sensorVerisi').doc('olcumler').collection('gunluk').doc('2025-01-01').get());
-      await assertFails(uye.collection('sensorVerisi').doc('olcumler').collection('gunluk').doc('2025-01-01').set({ x: 1 }));
+    it('ikinci kullanıcı da katılabilir; üye diğerini çıkaramaz', async () => {
+      await cihazKur();
+      await assertSucceeds(katil('u1'));
+      await assertSucceeds(katil('u2'));
+      await assertFails(updateDoc(doc(kullaniciDb('u1'), 'paneller', CIHAZ), { uyeUidler: ['u1'] }));
     });
 
-    it('Kullanıcı fcmTokenlar listesine token ekleyip çıkarabilir, başkasının listesine dokunamaz (çoklu cihaz akışı)', async () => {
-      const { arrayUnion, arrayRemove, deleteField } = require('firebase/firestore');
-      await testEnv.withSecurityRulesDisabled(async (adminContext) => {
-        const adminDb = adminContext.firestore();
-        await adminDb.collection('kullanicilar').doc('user_cihaz').set({
-          email: 'cihaz@test.com',
-          yetkili: true,
-          fcmToken: 'token_eski',
-        });
-        await adminDb.collection('kullanicilar').doc('user_baska').set({ yetkili: true });
-      });
-
-      const userDb = testEnv.authenticatedContext('user_cihaz').firestore();
-      const ref = userDb.collection('kullanicilar').doc('user_cihaz');
-
-      // Giriş: saveFcmToken akışı
-      await assertSucceeds(ref.set({
-        fcmTokenlar: arrayUnion('telefon_token'),
-        email: 'cihaz@test.com',
-        sonGuncelleme: new Date(),
-      }, { merge: true }));
-
-      // Çıkış: removeFcmToken akışı
-      await assertSucceeds(ref.update({
-        fcmTokenlar: arrayRemove('telefon_token'),
-        fcmToken: deleteField(),
-      }));
-
-      // Başka kullanıcının token listesine yazamaz
-      await assertFails(userDb.collection('kullanicilar').doc('user_baska').set({
-        fcmTokenlar: arrayUnion('saldirgan_token'),
-      }, { merge: true }));
+    it('olmayan cihaza katılınamaz', async () => {
+      await assertFails(katil('u1', KOD, 'YOK-1'));
     });
 
-    it('Yetkili kullanıcı set(merge) ile fcmToken, email, sonGuncelleme alanlarını mevcut belgesine yazabilir (gerçek uygulama akışı)', async () => {
-      await testEnv.withSecurityRulesDisabled(async (adminContext) => {
-        const adminDb = adminContext.firestore();
-        await adminDb.collection('kullanicilar').doc('user_yetkili').set({
-          email: 'yetkili@test.com',
-          yetkili: true,
-          fcmToken: 'token_eski',
-        });
-      });
-
-      const userDb = testEnv.authenticatedContext('user_yetkili').firestore();
-
-      // Uygulamanın _saveTokenToFirestore akışı: set(..., { merge: true })
-      await assertSucceeds(
-        userDb.collection('kullanicilar').doc('user_yetkili').set({
-          fcmToken: 'token_yeni_456',
-          email: 'yetkili@test.com',
-          sonGuncelleme: new Date(),
-        }, { merge: true })
-      );
-
-      // Ancak yetkili alanını değiştirmeye çalışırsa reddedilmeli
-      await assertFails(
-        userDb.collection('kullanicilar').doc('user_yetkili').set({
-          yetkili: false,
-        }, { merge: true })
-      );
-    });
-
-    it('Yetkisiz kullanıcı kendi belgesine fcmToken yazabilir ama sensorVerisi ve bildirimler okuyamaz', async () => {
-      await testEnv.withSecurityRulesDisabled(async (adminContext) => {
-        const adminDb = adminContext.firestore();
-        await adminDb.collection('kullanicilar').doc('user_yetkisiz').set({
-          email: 'yetkisiz@test.com',
-          yetkili: false,
-        });
-        await adminDb.collection('sensorVerisi').doc('olcumler').collection('dakikalik').doc('doc1').set({
-          guc: 800,
-        });
-        await adminDb.collection('bildirimler').doc('bildirim1').set({
-          baslik: 'Uyarı',
-          okundu: false,
-        });
-      });
-
-      const userDb = testEnv.authenticatedContext('user_yetkisiz').firestore();
-
-      // Kendi belgesine fcmToken yazabilmeli:
-      await assertSucceeds(
-        userDb.collection('kullanicilar').doc('user_yetkisiz').set({
-          fcmToken: 'token_yetkisiz_abc',
-          sonGuncelleme: new Date(),
-        }, { merge: true })
-      );
-
-      // Ancak sensorVerisi ve bildirimler okuyamamalı:
-      await assertFails(
-        userDb.collection('sensorVerisi').doc('olcumler').collection('dakikalik').doc('doc1').get()
-      );
-      await assertFails(
-        userDb.collection('bildirimler').doc('bildirim1').get()
-      );
-    });
-
-    it('Kullanıcı kendi kullanicilar belgesini SİLEMEZ (allow delete: if false)', async () => {
-      await testEnv.withSecurityRulesDisabled(async (adminContext) => {
-        const adminDb = adminContext.firestore();
-        await adminDb.collection('kullanicilar').doc('user_del').set({
-          email: 'del@test.com',
-          yetkili: false,
-        });
-      });
-
-      const userDb = testEnv.authenticatedContext('user_del').firestore();
-      await assertFails(
-        userDb.collection('kullanicilar').doc('user_del').delete()
-      );
-    });
-
-    it('Bir kullanıcı başka bir kullanıcının belgesini okuyamaz ve yazamaz/silemez', async () => {
-      await testEnv.withSecurityRulesDisabled(async (adminContext) => {
-        const adminDb = adminContext.firestore();
-        await adminDb.collection('kullanicilar').doc('user_a').set({ email: 'a@test.com', yetkili: false });
-        await adminDb.collection('kullanicilar').doc('user_b').set({ email: 'b@test.com', yetkili: true });
-      });
-
-      const userADb = testEnv.authenticatedContext('user_a').firestore();
-
-      // user_a, user_b'nin belgesini OKUYAMAZ
-      await assertFails(
-        userADb.collection('kullanicilar').doc('user_b').get()
-      );
-
-      // user_a, user_b'nin belgesini GÜNCELLEYEMEZ
-      await assertFails(
-        userADb.collection('kullanicilar').doc('user_b').update({ fcmToken: 'hack_token' })
-      );
-
-      // user_a, user_b'nin belgesini SET EDEMEZ
-      await assertFails(
-        userADb.collection('kullanicilar').doc('user_b').set({ fcmToken: 'hack_token' }, { merge: true })
-      );
-
-      // user_a, user_b'nin belgesini SİLEMEZ
-      await assertFails(
-        userADb.collection('kullanicilar').doc('user_b').delete()
-      );
+    it('misafir katılamaz', async () => {
+      await cihazKur();
+      const db = misafirDb();
+      await assertFails(setDoc(doc(db, `paneller/${CIHAZ}/uyelikler/x`), { kod: KOD }));
     });
   });
 
-  describe('4. paneller/{panelId} Çoklu Panel Güvenlik Kuralları', () => {
-    beforeEach(async () => {
-      // Test panellerini admin ortamında oluştur
-      await testEnv.withSecurityRulesDisabled(async (adminContext) => {
-        const adminDb = adminContext.firestore();
-
-        // panel_1: user_uye ve user_AB üye
-        await adminDb.collection('paneller').doc('panel_1').set({
-          ad: 'Çatı Paneli 1',
-          enlem: 37.58,
-          boylam: 36.93,
-          birimFiyat: 2.75,
-          olcumAraligiDk: 10,
-          uyeUidler: ['user_uye', 'user_AB'],
-          olusturmaTarihi: new Date(),
-          eskiYol: false,
-        });
-
-        // panel_1 alt koleksiyon belgeleri
-        await adminDb.collection('paneller').doc('panel_1').collection('dakikalik').doc('d1').set({
-          guc: 1500,
-          zaman_damgasi: new Date(),
-        });
-        await adminDb.collection('paneller').doc('panel_1').collection('saatlik').doc('s1').set({
-          enerji_kwh: 3.5,
-          zaman_damgasi: new Date(),
-        });
-        await adminDb.collection('paneller').doc('panel_1').collection('bildirimler').doc('b1').set({
-          baslik: 'Panel Uyarısı',
-          okundu: false,
-        });
-
-        // panel_2: user_B ve user_AB üye
-        await adminDb.collection('paneller').doc('panel_2').set({
-          ad: 'Arazi Paneli 2',
-          enlem: 37.60,
-          boylam: 36.95,
-          birimFiyat: 2.75,
-          olcumAraligiDk: 10,
-          uyeUidler: ['user_B', 'user_AB'],
-          olusturmaTarihi: new Date(),
-          eskiYol: false,
-        });
-      });
+  describe('Panel güncelleme', () => {
+    it('üye ad, birim fiyat ve kalibrasyonu değiştirir; uyeUidler/cihazId değiştiremez', async () => {
+      await cihazKur();
+      await katil('u1');
+      const ref = doc(kullaniciDb('u1'), 'paneller', CIHAZ);
+      await assertSucceeds(updateDoc(ref, { ad: 'Bahçe', birimFiyat: 2.5 }));
+      await assertSucceeds(updateDoc(ref, { kalibrasyon: { a: 1.6, b: 1.1, n: 25, r2: 0.95 }, kalibrasyonBaslangicMs: 1 }));
+      await assertFails(updateDoc(ref, { cihazId: 'X' }));
+      await assertFails(updateDoc(ref, { sonOlcumMs: 5 }));
+      await assertFails(updateDoc(ref, { birimFiyat: -1 }));
     });
 
-    it('Üye kendi panelini okur; üye olmayan okuyamaz; giriş yapmamış okuyamaz', async () => {
-      const uyeDb = testEnv.authenticatedContext('user_uye').firestore();
-      const yabanciDb = testEnv.authenticatedContext('user_yabanci').firestore();
-      const misafirDb = testEnv.unauthenticatedContext().firestore();
-
-      // Üye kendi panelini okuyabilir
-      await assertSucceeds(
-        uyeDb.collection('paneller').doc('panel_1').get()
-      );
-
-      // Üye olmayan kullanıcı okuyamaz
-      await assertFails(
-        yabanciDb.collection('paneller').doc('panel_1').get()
-      );
-
-      // Giriş yapmamış misafir kullanıcı okuyamaz
-      await assertFails(
-        misafirDb.collection('paneller').doc('panel_1').get()
-      );
+    it('üye olmayan güncelleyemez', async () => {
+      await cihazKur();
+      await assertFails(updateDoc(doc(kullaniciDb('u9'), 'paneller', CIHAZ), { ad: 'X' }));
     });
 
-    it('Üye, array-contains sorgusuyla yalnızca kendi panellerini listeler; filtresiz liste sorgusu reddedilir', async () => {
-      const uyeDb = testEnv.authenticatedContext('user_uye').firestore();
-
-      // Başarılı: Kendi UID'si ile array-contains LİSTE sorgusu kurallardan geçer
-      await assertSucceeds(
-        uyeDb.collection('paneller').where('uyeUidler', 'array-contains', 'user_uye').get()
-      );
-
-      // Başarısız: Filtresiz tüm panelleri listeleme girişimi reddedilir
-      await assertFails(
-        uyeDb.collection('paneller').get()
-      );
-
-      // Başarısız: Başka bir kullanıcının UID'si ile listeleme girişimi reddedilir
-      await assertFails(
-        uyeDb.collection('paneller').where('uyeUidler', 'array-contains', 'user_yabanci').get()
-      );
+    it('cihaz son ölçüm zamanını günceller ama üyeleri değiştiremez', async () => {
+      await cihazKur();
+      const ref = doc(cihazDb(), 'paneller', CIHAZ);
+      await assertSucceeds(updateDoc(ref, { sonOlcum: serverTimestamp(), sonOlcumMs: Date.now() }));
+      await assertFails(updateDoc(ref, { uyeUidler: ['cihaz'] }));
+      await assertFails(updateDoc(ref, { kalibrasyon: { a: 1, b: 1 } }));
     });
 
-    it('Üye olmayan başka panelin dakikalik/saatlik/bildirimler belgelerini okuyamaz', async () => {
-      const uyeDb = testEnv.authenticatedContext('user_uye').firestore();
-      const yabanciDb = testEnv.authenticatedContext('user_yabanci').firestore();
-      const misafirDb = testEnv.unauthenticatedContext().firestore();
+    it('panel silinemez', async () => {
+      await cihazKur();
+      await katil('u1');
+      await assertFails(deleteDoc(doc(kullaniciDb('u1'), 'paneller', CIHAZ)));
+      await assertFails(deleteDoc(doc(cihazDb(), 'paneller', CIHAZ)));
+    });
+  });
 
-      // Üye alt koleksiyon belgelerini okuyabilir
-      await assertSucceeds(
-        uyeDb.collection('paneller').doc('panel_1').collection('dakikalik').doc('d1').get()
-      );
-      await assertSucceeds(
-        uyeDb.collection('paneller').doc('panel_1').collection('saatlik').doc('s1').get()
-      );
-      await assertSucceeds(
-        uyeDb.collection('paneller').doc('panel_1').collection('bildirimler').doc('b1').get()
-      );
-
-      // Üye olmayan alt koleksiyon belgelerini OKUYAMAZ
-      await assertFails(
-        yabanciDb.collection('paneller').doc('panel_1').collection('dakikalik').doc('d1').get()
-      );
-      await assertFails(
-        yabanciDb.collection('paneller').doc('panel_1').collection('saatlik').doc('s1').get()
-      );
-      await assertFails(
-        yabanciDb.collection('paneller').doc('panel_1').collection('bildirimler').doc('b1').get()
-      );
-
-      // Giriş yapmamış kullanıcı OKUYAMAZ
-      await assertFails(
-        misafirDb.collection('paneller').doc('panel_1').collection('dakikalik').doc('d1').get()
-      );
+  describe('Ölçümler (dakikalik)', () => {
+    it('cihaz geçerli ölçüm yazar', async () => {
+      await cihazKur();
+      const col = collection(cihazDb(), `paneller/${CIHAZ}/dakikalik`);
+      await assertSucceeds(addDoc(col, olcum()));
+      await assertSucceeds(addDoc(col, { akim: 0, gerilim: 0, guc: 0, zaman_damgasi: Timestamp.fromMillis(Date.now() - 3600e3) }));
     });
 
-    it('Kullanıcı panel belgesini create/update/delete edemez (uyeUidler\'e kendini ekleyemez)', async () => {
-      const userDb = testEnv.authenticatedContext('user_yabanci').firestore();
-
-      // Panel oluşturamaz
-      await assertFails(
-        userDb.collection('paneller').doc('panel_yeni').set({
-          ad: 'Yetkisiz Panel',
-          uyeUidler: ['user_yabanci'],
-        })
-      );
-
-      // Mevcut panelin uyeUidler listesine kendini ekleyemez / güncelleyemez
-      await assertFails(
-        userDb.collection('paneller').doc('panel_1').update({
-          uyeUidler: ['user_uye', 'user_AB', 'user_yabanci'],
-        })
-      );
-
-      // Paneli silemez
-      await assertFails(
-        userDb.collection('paneller').doc('panel_1').delete()
-      );
+    it('geçersiz değer, bilinmeyen alan ve zaman reddedilir', async () => {
+      await cihazKur();
+      const col = collection(cihazDb(), `paneller/${CIHAZ}/dakikalik`);
+      await assertFails(addDoc(col, olcum({ gerilim: 5000 })));
+      await assertFails(addDoc(col, olcum({ isinim: 'çok' })));
+      await assertFails(addDoc(col, olcum({ fazla: 1 })));
+      await assertFails(addDoc(col, olcum({ zaman_damgasi: Timestamp.fromMillis(Date.now() + 3600e3) })));
+      await assertFails(addDoc(col, olcum({ zaman_damgasi: Timestamp.fromMillis(Date.now() - 8 * 86400e3) })));
+      const { guc, ...gucsuz } = olcum();
+      await assertFails(addDoc(col, gucsuz));
     });
 
-    it('Üye bildirimde yalnızca okundu:true yazabilir', async () => {
-      const uyeDb = testEnv.authenticatedContext('user_uye').firestore();
-      const yabanciDb = testEnv.authenticatedContext('user_yabanci').firestore();
+    it('kullanıcı ve başka cihaz ölçüm yazamaz; ölçüm değiştirilemez', async () => {
+      await cihazKur();
+      await katil('u1');
+      await assertFails(addDoc(collection(kullaniciDb('u1'), `paneller/${CIHAZ}/dakikalik`), olcum()));
+      await assertFails(addDoc(collection(cihazDb('BASKA-1'), `paneller/${CIHAZ}/dakikalik`), olcum()));
+      await env.withSecurityRulesDisabled((c) => setDoc(doc(c.firestore(), `paneller/${CIHAZ}/dakikalik/o1`), olcum()));
+      await assertFails(updateDoc(doc(cihazDb(), `paneller/${CIHAZ}/dakikalik/o1`), { guc: 99 }));
+      await assertFails(deleteDoc(doc(kullaniciDb('u1'), `paneller/${CIHAZ}/dakikalik/o1`)));
+    });
+  });
 
-      // Başarılı: Üye bildirimi okundu: true yapabilir
-      await assertSucceeds(
-        uyeDb.collection('paneller').doc('panel_1').collection('bildirimler').doc('b1').update({
-          okundu: true,
-        })
-      );
+  describe('Günlük özetler ve bildirimler', () => {
+    const ozet = { enerjiKwh: 0.0081, blokGucToplami: 48.6, blokSayisi: 72, kayitSayisi: 720, guncelleme: serverTimestamp() };
 
-      // Başarısız: okundu: false yapmaya çalışırsa reddedilir
-      await assertFails(
-        uyeDb.collection('paneller').doc('panel_1').collection('bildirimler').doc('b1').update({
-          okundu: false,
-        })
-      );
-
-      // Başarısız: Başka bir alanı (ör. baslik) değiştirmeye çalışırsa reddedilir
-      await assertFails(
-        uyeDb.collection('paneller').doc('panel_1').collection('bildirimler').doc('b1').update({
-          okundu: true,
-          baslik: 'Hacked',
-        })
-      );
-
-      // Başarısız: Üye olmayan bildirim güncelleyemez
-      await assertFails(
-        yabanciDb.collection('paneller').doc('panel_1').collection('bildirimler').doc('b1').update({
-          okundu: true,
-        })
-      );
-
-      // Başarısız: İstemci yeni bildirim oluşturamaz veya silemez
-      await assertFails(
-        uyeDb.collection('paneller').doc('panel_1').collection('bildirimler').doc('b2').set({
-          baslik: 'İstemci Bildirimi',
-        })
-      );
-      await assertFails(
-        uyeDb.collection('paneller').doc('panel_1').collection('bildirimler').doc('b1').delete()
-      );
+    it('üye günlük özet yazar; geçersiz anahtar/biçim reddedilir', async () => {
+      await cihazKur();
+      await katil('u1');
+      const db = kullaniciDb('u1');
+      await assertSucceeds(setDoc(doc(db, `paneller/${CIHAZ}/gunluk/2026-12-01`), ozet));
+      await assertFails(setDoc(doc(db, `paneller/${CIHAZ}/gunluk/dun`), ozet));
+      await assertFails(setDoc(doc(db, `paneller/${CIHAZ}/gunluk/2026-12-02`), { ...ozet, enerjiKwh: -1 }));
+      await assertFails(setDoc(doc(kullaniciDb('u9'), `paneller/${CIHAZ}/gunluk/2026-12-01`), ozet));
     });
 
-    it('İki panelli kullanıcı ikisini de okur, A panelinin üyesi B\'yi okuyamaz', async () => {
-      const userABDb = testEnv.authenticatedContext('user_AB').firestore();
-      const userUyeDb = testEnv.authenticatedContext('user_uye').firestore();
-      const userBDb = testEnv.authenticatedContext('user_B').firestore();
+    it('üye saatlik özet yazar; üye olmayan ve geçersiz kimlik reddedilir', async () => {
+      await cihazKur();
+      await katil('u1');
+      const s = { kayit: 60, ortGuc: 1.2, ortIsinim: 700, ortPanelSic: 40, enerji_kwh: 0.0012, zaman_damgasi: Timestamp.fromMillis(Date.UTC(2026, 11, 1, 9)) };
+      await assertSucceeds(setDoc(doc(kullaniciDb('u1'), `paneller/${CIHAZ}/saatlik/2026-12-01T09`), s));
+      await assertFails(setDoc(doc(kullaniciDb('u1'), `paneller/${CIHAZ}/saatlik/x`), s));
+      await assertFails(setDoc(doc(kullaniciDb('u1'), `paneller/${CIHAZ}/saatlik/2026-12-01T10`), { ...s, beklenenGuc: 9 }));
+      await assertFails(setDoc(doc(kullaniciDb('u9'), `paneller/${CIHAZ}/saatlik/2026-12-01T09`), s));
+    });
 
-      // İki panelli kullanıcı (user_AB) hem panel_1 hem panel_2 okuyabilir
-      await assertSucceeds(userABDb.collection('paneller').doc('panel_1').get());
-      await assertSucceeds(userABDb.collection('paneller').doc('panel_2').get());
+    it('cihaz bildirim oluşturur, üye yalnızca okundu işaretler', async () => {
+      await cihazKur();
+      await katil('u1');
+      const b = { kategori: 'uretim_durdu', tip: 'uyari', baslik: 'Üretim durdu', mesaj: 'x', okundu: false, zaman_damgasi: serverTimestamp() };
+      await assertSucceeds(setDoc(doc(cihazDb(), `paneller/${CIHAZ}/bildirimler/b1`), b));
+      await assertFails(setDoc(doc(kullaniciDb('u1'), `paneller/${CIHAZ}/bildirimler/b2`), b));
+      const ref = doc(kullaniciDb('u1'), `paneller/${CIHAZ}/bildirimler/b1`);
+      await assertSucceeds(getDoc(ref));
+      await assertSucceeds(updateDoc(ref, { okundu: true }));
+      await assertFails(updateDoc(ref, { baslik: 'değişti' }));
+      await assertFails(getDoc(doc(kullaniciDb('u9'), `paneller/${CIHAZ}/bildirimler/b1`)));
+    });
+  });
 
-      // panel_1 üyesi olan user_uye panel_1'i okur, panel_2'yi OKUYAMAZ
-      await assertSucceeds(userUyeDb.collection('paneller').doc('panel_1').get());
-      await assertFails(userUyeDb.collection('paneller').doc('panel_2').get());
-
-      // panel_2 üyesi olan user_B panel_2'yi okur, panel_1'i OKUYAMAZ
-      await assertSucceeds(userBDb.collection('paneller').doc('panel_2').get());
-      await assertFails(userBDb.collection('paneller').doc('panel_1').get());
+  describe('Kullanıcı profili', () => {
+    it('kullanıcı kendi profilini yazar ama yetkili alanını atayamaz', async () => {
+      const db = kullaniciDb('u1');
+      await assertSucceeds(setDoc(doc(db, 'kullanicilar', 'u1'), { kullaniciAdi: 'u1', fcmToken: 't' }));
+      await assertFails(setDoc(doc(db, 'kullanicilar', 'u2'), { kullaniciAdi: 'u2' }));
+      await assertFails(updateDoc(doc(db, 'kullanicilar', 'u1'), { yetkili: true }));
+      await assertFails(getDoc(doc(kullaniciDb('u2'), 'kullanicilar', 'u1')));
     });
   });
 });

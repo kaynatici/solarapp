@@ -1,5 +1,6 @@
-import 'package:cloud_functions/cloud_functions.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
 
 /// Kullanıcıya gösterilebilir hata.
 class AuthFailure implements Exception {
@@ -9,37 +10,83 @@ class AuthFailure implements Exception {
   String toString() => message;
 }
 
-typedef CallableInvoker = Future<Map<String, dynamic>> Function(String name, Map<String, dynamic> data);
-typedef EmailSignIn = Future<void> Function(String email, String password);
+/// Firebase'e erişen işlemler; testlerde sahtesi verilir.
+abstract class AuthBackend {
+  Future<void> signIn(String email, String password);
+
+  /// Hesabı açar (ve oturum açar), yeni kullanıcının uid'sini döner.
+  Future<String> signUp(String email, String password);
+
+  /// Oturumdaki kullanıcının uid'si.
+  String? get currentUid;
+
+  /// Oturumdaki kullanıcıyı siler (yarım kalan kaydı geri almak için).
+  Future<void> deleteCurrentUser();
+
+  /// Eşleştirme kodunu kanıtlayıp panele üye olur. Kurallar kodu doğrular.
+  Future<void> joinPanel({required String uid, required String panelId, required String kod});
+}
+
+class FirebaseAuthBackend implements AuthBackend {
+  final FirebaseAuth? _auth;
+  final FirebaseFirestore? _firestore;
+
+  FirebaseAuthBackend({FirebaseAuth? auth, FirebaseFirestore? firestore})
+      : _auth = auth,
+        _firestore = firestore;
+
+  FirebaseAuth get _a => _auth ?? FirebaseAuth.instance;
+  FirebaseFirestore get _db => _firestore ?? FirebaseFirestore.instance;
+
+  @override
+  Future<void> signIn(String email, String password) =>
+      _a.signInWithEmailAndPassword(email: email, password: password);
+
+  @override
+  Future<String> signUp(String email, String password) async {
+    final cred = await _a.createUserWithEmailAndPassword(email: email, password: password);
+    return cred.user!.uid;
+  }
+
+  @override
+  String? get currentUid => _a.currentUser?.uid;
+
+  @override
+  Future<void> deleteCurrentUser() async => _a.currentUser?.delete();
+
+  @override
+  Future<void> joinPanel({required String uid, required String panelId, required String kod}) {
+    final panel = _db.collection('paneller').doc(panelId);
+    final batch = _db.batch()
+      ..set(panel.collection('uyelikler').doc(uid), {'kod': kod, 'zaman': FieldValue.serverTimestamp()})
+      ..update(panel, {
+        'uyeUidler': FieldValue.arrayUnion([uid])
+      });
+    return batch.commit();
+  }
+}
 
 /// Kullanıcı adı + şifre ile giriş, cihaz ID + eşleştirme kodu ile kayıt.
 ///
 /// Firebase Auth e-posta ister; kullanıcı adı `<ad>@solarapp.local` biçiminde
-/// sentetik bir e-postaya çevrilir (sunucudaki `functions/cihaz.js` ile aynı kural).
+/// sentetik bir e-postaya çevrilir. Cihazlar `cihaz-<id>@solarapp.local`
+/// hesaplarını kullandığından bu önek kullanıcı adlarında yasaktır.
 class AuthService {
   static const String emailDomain = 'solarapp.local';
-  static const String functionsRegion = 'europe-west1';
+  static const String cihazOneki = 'cihaz-';
   static final RegExp _kullaniciAdiRe = RegExp(r'^[a-z0-9._-]{3,30}$');
 
-  final CallableInvoker _call;
-  final EmailSignIn _signIn;
+  /// Üyelik değiştiğinde (kayıt, cihaz ekleme) artar; AuthGate panelleri yeniden yükler.
+  static final ValueNotifier<int> uyelikDegisti = ValueNotifier(0);
 
-  AuthService({CallableInvoker? call, EmailSignIn? signIn})
-      : _call = call ?? _defaultCall,
-        _signIn = signIn ?? _defaultSignIn;
+  final AuthBackend _backend;
 
-  static Future<Map<String, dynamic>> _defaultCall(String name, Map<String, dynamic> data) async {
-    final result = await FirebaseFunctions.instanceFor(region: functionsRegion).httpsCallable(name).call(data);
-    final value = result.data;
-    return value is Map ? Map<String, dynamic>.from(value) : const {};
-  }
-
-  static Future<void> _defaultSignIn(String email, String password) =>
-      FirebaseAuth.instance.signInWithEmailAndPassword(email: email, password: password);
+  AuthService({AuthBackend? backend}) : _backend = backend ?? FirebaseAuthBackend();
 
   /// Geçerliyse küçük harfe çevrilmiş kullanıcı adı, değilse null.
   static String? normalizeKullaniciAdi(String input) {
     final v = input.trim().toLowerCase();
+    if (v.startsWith(cihazOneki)) return null;
     return _kullaniciAdiRe.hasMatch(v) ? v : null;
   }
 
@@ -67,13 +114,13 @@ class AuthService {
       email = emailFor(ad);
     }
     try {
-      await _signIn(email, sifre);
+      await _backend.signIn(email, sifre);
     } on FirebaseAuthException catch (e) {
       throw AuthFailure(_authMessage(e.code, e.message));
     }
   }
 
-  /// Hesabı sunucuda açar, cihaza bağlar ve oturum açar.
+  /// Hesabı açar ve cihaza bağlar. Eşleştirme başarısız olursa hesap silinir.
   Future<void> register({
     required String kullaniciAdi,
     required String sifre,
@@ -82,57 +129,82 @@ class AuthService {
   }) async {
     final ad = normalizeKullaniciAdi(kullaniciAdi);
     if (ad == null) {
-      throw const AuthFailure('Kullanıcı adı 3-30 karakter olmalı; harf, rakam, nokta, tire ve alt çizgi içerebilir.');
+      throw const AuthFailure(
+          'Kullanıcı adı 3-30 karakter olmalı; harf, rakam, nokta, tire ve alt çizgi içerebilir ("cihaz-" ile başlayamaz).');
     }
     if (sifre.length < 6) throw const AuthFailure('Şifre en az 6 karakter olmalı.');
-    if (cihazId.trim().isEmpty || eslestirmeKodu.trim().isEmpty) {
+    final id = cihazId.trim();
+    final kod = eslestirmeKodu.trim();
+    if (id.isEmpty || kod.isEmpty) {
       throw const AuthFailure('Cihaz ID ve eşleştirme kodu gerekli.');
     }
-    await _invoke('kayitOl', {
-      'kullaniciAdi': ad,
-      'sifre': sifre,
-      'cihazId': cihazId.trim(),
-      'eslestirmeKodu': eslestirmeKodu.trim(),
-    });
-    await login(ad, sifre);
+
+    final String uid;
+    try {
+      uid = await _backend.signUp(emailFor(ad), sifre);
+    } on FirebaseAuthException catch (e) {
+      throw AuthFailure(_signUpMessage(e.code, e.message));
+    }
+
+    try {
+      await _backend.joinPanel(uid: uid, panelId: id, kod: kod);
+    } on FirebaseException catch (e) {
+      // Cihaza bağlanamayan hesap bırakılmaz; kullanıcı adı tekrar kullanılabilsin
+      try {
+        await _backend.deleteCurrentUser();
+      } catch (err) {
+        debugPrint('Yarım kalan hesap silinemedi: $err');
+      }
+      throw AuthFailure(pairingMessage(e.code));
+    }
+    uyelikDegisti.value++;
   }
 
   /// Giriş yapmış kullanıcının hesabına yeni bir cihaz (panel) ekler.
   Future<void> addDevice({required String cihazId, required String eslestirmeKodu}) async {
-    if (cihazId.trim().isEmpty || eslestirmeKodu.trim().isEmpty) {
+    final id = cihazId.trim();
+    final kod = eslestirmeKodu.trim();
+    if (id.isEmpty || kod.isEmpty) {
       throw const AuthFailure('Cihaz ID ve eşleştirme kodu gerekli.');
     }
-    await _invoke('cihazEkle', {'cihazId': cihazId.trim(), 'eslestirmeKodu': eslestirmeKodu.trim()});
-  }
-
-  Future<Map<String, dynamic>> _invoke(String name, Map<String, dynamic> data) async {
+    final uid = _backend.currentUid;
+    if (uid == null) throw const AuthFailure('Bu işlem için giriş yapmalısınız.');
     try {
-      return await _call(name, data);
-    } on FirebaseFunctionsException catch (e) {
-      throw AuthFailure(functionsMessage(e.code, e.message));
+      await _backend.joinPanel(uid: uid, panelId: id, kod: kod);
+    } on FirebaseException catch (e) {
+      throw AuthFailure(pairingMessage(e.code));
     }
+    uyelikDegisti.value++;
   }
 
-  /// Sunucu hata kodlarını kullanıcı mesajına çevirir.
-  static String functionsMessage(String code, String? serverMessage) {
+  /// Eşleştirme hatalarını kullanıcı mesajına çevirir.
+  ///
+  /// Kurallar "cihaz yok" ile "kod yanlış" durumlarını bilerek ayırt etmez.
+  static String pairingMessage(String code) {
     switch (code) {
-      case 'already-exists':
-        return 'Bu kullanıcı adı alınmış.';
-      case 'not-found':
-        return 'Bu ID ile kayıtlı cihaz bulunamadı. Cihazın en az bir kez veri gönderdiğinden emin olun.';
       case 'permission-denied':
-        return 'Eşleştirme kodu hatalı.';
-      case 'resource-exhausted':
-        return 'Çok fazla hatalı deneme. Lütfen bir saat sonra tekrar deneyin.';
-      case 'invalid-argument':
-        return serverMessage ?? 'Girilen bilgiler geçersiz.';
-      case 'unauthenticated':
-        return 'Bu işlem için giriş yapmalısınız.';
+      case 'not-found':
+        return 'Cihaz ID veya eşleştirme kodu hatalı. Cihazın en az bir kez internete bağlandığından emin olun.';
       case 'unavailable':
       case 'deadline-exceeded':
         return 'Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edin.';
       default:
-        return 'İşlem başarısız: ${serverMessage ?? code}';
+        return 'Cihaz eklenemedi ($code).';
+    }
+  }
+
+  static String _signUpMessage(String code, String? message) {
+    switch (code) {
+      case 'email-already-in-use':
+        return 'Bu kullanıcı adı alınmış.';
+      case 'weak-password':
+        return 'Şifre çok zayıf; en az 6 karakter kullanın.';
+      case 'operation-not-allowed':
+        return 'Firebase projesinde E-posta/Şifre girişi etkin değil.';
+      case 'network-request-failed':
+        return 'Ağ bağlantısı hatası. İnternet bağlantınızı kontrol edin.';
+      default:
+        return 'Kayıt başarısız: ${message ?? code}';
     }
   }
 
