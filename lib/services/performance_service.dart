@@ -19,7 +19,7 @@ class PerformanceService {
   final DateTime Function() _now;
 
   /// Uygulama uzun süre açılmazsa en fazla bu kadar geriye gidilerek özet çıkarılır.
-  static const Duration backfillWindow = Duration(hours: 48);
+  static const Duration backfillWindow = Duration(days: 7);
 
   final List<HourSummary> _stored = [];
   bool _loaded = false;
