@@ -114,7 +114,7 @@ void main() {
       expect(find.textContaining('izin reddedildi'), findsOneWidget);
     });
 
-    testWidgets('Dar ekranda kartlar alt alta dizilir, taşma olmaz', (tester) async {
+    testWidgets('Dar ekranda büyük kartlar alt alta dizilir, taşma olmaz', (tester) async {
       final series = seri(kNow, 30, const Duration(minutes: 2));
       await pumpLive(tester, series, size: const Size(360, 2400));
       expect(tester.takeException(), isNull);
@@ -127,7 +127,9 @@ void main() {
     test('Ölçüm kartı sütun sayısı', () {
       expect(LiveTab.metricColumns(900), 3);
       expect(LiveTab.metricColumns(560), 3);
-      expect(LiveTab.metricColumns(400), 1);
+      expect(LiveTab.metricColumns(360), 3);
+      expect(LiveTab.metricColumns(320), 3);
+      expect(LiveTab.metricColumns(280), 1);
     });
   });
 }

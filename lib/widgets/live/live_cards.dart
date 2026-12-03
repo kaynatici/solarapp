@@ -39,29 +39,23 @@ class LiveStatusStrip extends StatefulWidget {
   final String? detail;
   final DateTime Function() clock;
 
-  const LiveStatusStrip({
-    super.key,
-    required this.state,
-    required this.lastDataTime,
-    this.detail,
-    required this.clock,
-  });
+  const LiveStatusStrip({super.key, required this.state, required this.lastDataTime, this.detail, required this.clock});
 
   static String titleOf(LiveState s) => switch (s) {
-        LiveState.live => 'Canlı',
-        LiveState.delayed => 'Veri gecikiyor',
-        LiveState.noData => 'Cihazdan veri gelmiyor',
-        LiveState.night => 'Gece · üretim yok',
-        LiveState.offline => 'Bağlantı yok',
-        LiveState.error => 'Bağlantı hatası',
-      };
+    LiveState.live => 'Canlı',
+    LiveState.delayed => 'Veri gecikiyor',
+    LiveState.noData => 'Cihazdan veri gelmiyor',
+    LiveState.night => 'Gece · üretim yok',
+    LiveState.offline => 'Bağlantı yok',
+    LiveState.error => 'Bağlantı hatası',
+  };
 
   static Color colorOf(LiveState s) => switch (s) {
-        LiveState.live => kLivePrimary,
-        LiveState.delayed => Colors.orange,
-        LiveState.noData || LiveState.offline || LiveState.error => Colors.red,
-        LiveState.night => const Color(0xFF5C6BC0),
-      };
+    LiveState.live => kLivePrimary,
+    LiveState.delayed => Colors.orange,
+    LiveState.noData || LiveState.offline || LiveState.error => Colors.red,
+    LiveState.night => const Color(0xFF5C6BC0),
+  };
 
   @override
   State<LiveStatusStrip> createState() => _LiveStatusStripState();
@@ -108,17 +102,19 @@ class _LiveStatusStripState extends State<LiveStatusStrip> {
           const SizedBox(width: 12),
           Expanded(
             child: Text.rich(
-              TextSpan(children: [
-                TextSpan(
-                  text: LiveStatusStrip.titleOf(widget.state),
-                  style: TextStyle(color: color, fontWeight: FontWeight.w800, fontSize: 15),
-                ),
-                if (parts.isNotEmpty)
+              TextSpan(
+                children: [
                   TextSpan(
-                    text: '  ·  ${parts.join('  ·  ')}',
-                    style: TextStyle(color: liveTextColor(context).withValues(alpha: 0.7), fontSize: 13),
+                    text: LiveStatusStrip.titleOf(widget.state),
+                    style: TextStyle(color: color, fontWeight: FontWeight.w800, fontSize: 15),
                   ),
-              ]),
+                  if (parts.isNotEmpty)
+                    TextSpan(
+                      text: '  ·  ${parts.join('  ·  ')}',
+                      style: TextStyle(color: liveTextColor(context).withValues(alpha: 0.7), fontSize: 13),
+                    ),
+                ],
+              ),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
             ),
@@ -139,8 +135,7 @@ class _Dot extends StatefulWidget {
 }
 
 class _DotState extends State<_Dot> with SingleTickerProviderStateMixin {
-  late final AnimationController _c =
-      AnimationController(vsync: this, duration: const Duration(milliseconds: 1600));
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1600));
 
   @override
   void initState() {
@@ -256,14 +251,14 @@ class _IconBadge extends StatelessWidget {
 }
 
 Widget _label(BuildContext context, String text) => Text(
-      text,
-      style: TextStyle(
-        fontSize: 12,
-        letterSpacing: 0.6,
-        fontWeight: FontWeight.w700,
-        color: liveTextColor(context).withValues(alpha: 0.75),
-      ),
-    );
+  text,
+  style: TextStyle(
+    fontSize: 12,
+    letterSpacing: 0.6,
+    fontWeight: FontWeight.w700,
+    color: liveTextColor(context).withValues(alpha: 0.75),
+  ),
+);
 
 /// Şu anki güç, değişimi ve son 1 saatin eğrisi.
 class PowerHeroCard extends StatelessWidget {
@@ -309,8 +304,14 @@ class PowerHeroCard extends StatelessWidget {
               const SizedBox(width: 6),
               Padding(
                 padding: const EdgeInsets.only(bottom: 4),
-                child: Text(q.unit,
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: kLivePrimary.withValues(alpha: 0.7))),
+                child: Text(
+                  q.unit,
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w600,
+                    color: kLivePrimary.withValues(alpha: 0.7),
+                  ),
+                ),
               ),
               const Spacer(),
               Padding(
@@ -321,9 +322,7 @@ class PowerHeroCard extends StatelessWidget {
           ),
           const SizedBox(height: 14),
           Row(
-            children: [
-              Text('Son 1 saat', style: TextStyle(fontSize: 11.5, color: _muted.withValues(alpha: 0.9))),
-            ],
+            children: [Text('Son 1 saat', style: TextStyle(fontSize: 11.5, color: _muted.withValues(alpha: 0.9)))],
           ),
           const SizedBox(height: 6),
           lastHour.length < 2
@@ -388,17 +387,27 @@ class EnergyCard extends StatelessWidget {
               const SizedBox(width: 6),
               Padding(
                 padding: const EdgeInsets.only(bottom: 4),
-                child: Text(today.unit,
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: kLivePrimary.withValues(alpha: 0.7))),
+                child: Text(
+                  today.unit,
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w600,
+                    color: kLivePrimary.withValues(alpha: 0.7),
+                  ),
+                ),
               ),
             ],
           ),
           const SizedBox(height: 18),
           Row(
             children: [
-              Expanded(child: _SubStat(label: 'Bu saat', value: hour.toString())),
+              Expanded(
+                child: _SubStat(label: 'Bu saat', value: hour.toString()),
+              ),
               const SizedBox(width: 12),
-              Expanded(child: _SubStat(label: 'Bugünkü kazanç', value: formatTl(todayKwh * birimFiyat))),
+              Expanded(
+                child: _SubStat(label: 'Bugünkü kazanç', value: formatTl(todayKwh * birimFiyat)),
+              ),
             ],
           ),
         ],
@@ -416,34 +425,31 @@ class _SubStat extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(
-        color: kLivePrimary.withValues(alpha: 0.07),
-        borderRadius: BorderRadius.circular(14),
-      ),
+      decoration: BoxDecoration(color: kLivePrimary.withValues(alpha: 0.07), borderRadius: BorderRadius.circular(14)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(label, style: const TextStyle(fontSize: 11.5, color: _muted)),
           const SizedBox(height: 2),
-          Text(value,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: liveTextColor(context))),
+          Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: liveTextColor(context)),
+          ),
         ],
       ),
     );
   }
 }
 
-/// Küçük ölçüm kartı: değer, 10 dk'lık değişim ve son 1 saatin mini eğrisi.
+/// Küçük ölçüm kartı: değer ve 10 dk'lık değişim.
 class MiniMetricCard extends StatelessWidget {
   final String title;
   final String parameter;
   final double value;
   final double? delta;
   final int decimals;
-  final List<SolarData> lastHour;
-  final Duration expectedInterval;
 
   const MiniMetricCard({
     super.key,
@@ -452,50 +458,46 @@ class MiniMetricCard extends StatelessWidget {
     required this.value,
     required this.delta,
     required this.decimals,
-    required this.lastHour,
-    this.expectedInterval = const Duration(minutes: 10),
   });
 
   @override
   Widget build(BuildContext context) {
     final unit = ChartUtils.getUnit(parameter);
+    final bool compact = MediaQuery.sizeOf(context).width < 600;
     return Container(
-      padding: const EdgeInsets.fromLTRB(16, 14, 14, 14),
+      width: double.infinity,
+      padding: compact ? const EdgeInsets.fromLTRB(12, 12, 10, 12) : const EdgeInsets.fromLTRB(16, 14, 14, 14),
       decoration: liveCardDecoration(context).copyWith(borderRadius: BorderRadius.circular(20)),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(title, style: const TextStyle(fontSize: 12.5, color: _muted, fontWeight: FontWeight.w600)),
-                const SizedBox(height: 4),
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    '${value.toStringAsFixed(decimals)} $unit',
-                    key: ValueKey('metric_$parameter'),
-                    style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: liveTextColor(context)),
-                  ),
-                ),
-                const SizedBox(height: 4),
-                SizedBox(height: 16, child: DeltaLabel(delta: delta, decimals: decimals)),
-              ],
+          Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 12.5, color: _muted, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 4),
+          SizedBox(
+            height: 30,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                '${value.toStringAsFixed(decimals)} $unit',
+                key: ValueKey('metric_$parameter'),
+                style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: liveTextColor(context)),
+              ),
             ),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(height: 4),
           SizedBox(
-            width: 84,
-            child: Sparkline(
-              data: lastHour,
-              parameter: parameter,
-              color: kLivePrimary.withValues(alpha: 0.85),
-              height: 42,
-              fill: false,
-              expectedInterval: expectedInterval,
-              maxPoints: 36,
+            height: 16,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: DeltaLabel(delta: delta, decimals: decimals),
             ),
           ),
         ],

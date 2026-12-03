@@ -36,7 +36,7 @@ class LiveTab extends StatefulWidget {
   });
 
   /// Ölçüm kartlarının sütun sayısı.
-  static int metricColumns(double width) => width >= 560 ? 3 : 1;
+  static int metricColumns(double width) => width >= 300 ? 3 : 1;
 
   /// Durum şeridinin göstereceği durum.
   static LiveState stateFor({
@@ -125,8 +125,6 @@ class _LiveTabState extends State<LiveTab> {
           value: ChartUtils.getValue(latest, p),
           delta: deltaOf(p),
           decimals: decimals,
-          lastHour: lastHour,
-          expectedInterval: interval,
         );
 
     final power = PowerHeroCard(
@@ -167,7 +165,7 @@ class _LiveTabState extends State<LiveTab> {
               children: [
                 metric('Gerilim', 'Gerilim', 2),
                 metric('Akım', 'Akım', latest.akim.abs() < 1 ? 3 : 2),
-                metric('Panel sıcaklığı', 'Panel Sıcaklığı', 1),
+                metric('Sıcaklık', 'Panel Sıcaklığı', 1),
               ],
             ),
           ),
@@ -201,7 +199,7 @@ class _MetricGroup extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const gap = 12.0;
+    final gap = width < 560 ? 8.0 : 12.0;
     final cols = LiveTab.metricColumns(width);
     final itemW = (width - gap * (cols - 1)) / cols;
     return Column(
