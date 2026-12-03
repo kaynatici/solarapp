@@ -172,31 +172,50 @@ void main() {
   group('HistoryController', () {
     setUp(() => SharedPreferences.setMockInitialValues({}));
 
-    test('Günün verisini 10 dakikalık aralıklara böler ve önbelleğe yazar', () async {
+    test('Seçili günü ve önceki günü yükler, önbelleğe 10 dk ortalamalarını yazar', () async {
       final day = DateTime(2025, 3, 4);
-      DateTime? askedStart;
-      DateTime? askedEnd;
+      final asked = <DateTime>[];
       final c = HistoryController(
         panelId: 'p1',
         loadDay: (start, end) async {
-          askedStart = start;
-          askedEnd = end;
-          return [olcum(DateTime(2025, 3, 4, 12, 3), 100), {'zaman_damgasi': null}];
+          asked.add(start);
+          expect(end, DateTime(start.year, start.month, start.day, 23, 59, 59));
+          if (start.day == 3) return DayLoad([olcum(DateTime(2025, 3, 3, 11), 50)]);
+          return DayLoad(
+            [olcum(DateTime(2025, 3, 4, 12, 3), 100), olcum(DateTime(2025, 3, 4, 12, 1), 90), {'zaman_damgasi': null}],
+            truncated: true,
+          );
         },
       );
       final prefs = await SharedPreferences.getInstance();
       await c.load(day, cache: prefs);
 
-      expect(askedStart, DateTime(2025, 3, 4));
-      expect(askedEnd, DateTime(2025, 3, 4, 23, 59, 59));
+      expect(asked, containsAll([DateTime(2025, 3, 4), DateTime(2025, 3, 3)]));
       expect(c.isLoading, isFalse);
       expect(c.errorMessage, isNull);
-      expect(c.intervalData, hasLength(kDailyBlocksCount));
-      expect(c.intervalData.whereType<Object>(), hasLength(1));
+      expect(c.truncated, isTrue);
+      expect(c.dayData, hasLength(2));
+      expect(c.dayData.first.time, DateTime(2025, 3, 4, 12, 1)); // sıralı
+      expect(c.previousDayData, hasLength(1));
 
-      final restored = HistoryController(panelId: 'p1', loadDay: (_, _) async => [], initialDate: day)
+      final restored = HistoryController(panelId: 'p1', loadDay: (_, _) async => const DayLoad([]), initialDate: day)
         ..restoreFromCache(prefs);
-      expect(restored.intervalData.whereType<Object>(), hasLength(1));
+      expect(restored.dayData, hasLength(1)); // 12:00-12:10 dilimi tek ortalama
+      expect(restored.fromCache, isTrue);
+    });
+
+    test('Önceki gün yüklenemezse seçili gün yine gösterilir', () async {
+      final c = HistoryController(
+        panelId: 'p1',
+        loadDay: (start, _) async {
+          if (start.day == 3) throw Exception('ağ');
+          return DayLoad([olcum(DateTime(2025, 3, 4, 12), 1)]);
+        },
+      );
+      await c.load(DateTime(2025, 3, 4));
+      expect(c.errorMessage, isNull);
+      expect(c.dayData, hasLength(1));
+      expect(c.previousDayData, isEmpty);
     });
 
     test('Index hatası anlaşılır mesaja çevrilir', () async {
@@ -210,21 +229,18 @@ void main() {
     });
 
     test('Yükleme sürerken başka gün seçilirse eski sonuç atılır', () async {
-      final calls = <DateTime>[];
       final c = HistoryController(
         panelId: 'p1',
         loadDay: (start, _) async {
-          calls.add(start);
           if (start.day == 1) await Future<void>.delayed(const Duration(milliseconds: 20));
-          return [olcum(start.add(const Duration(hours: 10)), start.day.toDouble())];
+          return DayLoad([olcum(start.add(const Duration(hours: 10)), start.day.toDouble())]);
         },
       );
       final slow = c.load(DateTime(2025, 3, 1));
       await c.load(DateTime(2025, 3, 2));
       await slow;
       expect(c.selectedDate, DateTime(2025, 3, 2));
-      final value = c.intervalData.whereType<Object>().single;
-      expect((value as dynamic).guc, 2.0);
+      expect(c.dayData.single.guc, 2.0);
     });
   });
 }

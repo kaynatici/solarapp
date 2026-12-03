@@ -73,3 +73,64 @@ class LiveStats {
     return null;
   }
 }
+
+/// Bir günün (veya günün bir kısmının) özeti.
+class DaySummary {
+  final double energyKwh;
+  final SolarData? peak;
+  final DateTime? firstProduction;
+  final DateTime? lastProduction;
+  final Duration productionTime;
+
+  const DaySummary({
+    required this.energyKwh,
+    required this.peak,
+    required this.firstProduction,
+    required this.lastProduction,
+    required this.productionTime,
+  });
+
+  static const empty =
+      DaySummary(energyKwh: 0, peak: null, firstProduction: null, lastProduction: null, productionTime: Duration.zero);
+
+  /// Ham ölçümlerden [from, to) aralığının özeti. Üretim, günün en yüksek
+  /// gücünün %2'sini aşan ölçümler olarak sayılır.
+  static DaySummary of(
+    List<SolarData> series,
+    DateTime from,
+    DateTime to, {
+    Duration expectedInterval = const Duration(minutes: 10),
+  }) {
+    final inRange = series.where((d) => !d.time.isBefore(from) && d.time.isBefore(to)).toList();
+    if (inRange.isEmpty) return empty;
+
+    SolarData peak = inRange.first;
+    for (final d in inRange) {
+      if (d.guc > peak.guc) peak = d;
+    }
+    final threshold = peak.guc * 0.02;
+    DateTime? first, last;
+    Duration produced = Duration.zero;
+    for (int i = 0; i < inRange.length; i++) {
+      final d = inRange[i];
+      if (peak.guc > 0 && d.guc > threshold) {
+        first ??= d.time;
+        last = d.time;
+        if (i > 0) {
+          final p = inRange[i - 1];
+          if (p.guc > threshold &&
+              !SolarSeriesBuffer.isGap(p.time, d.time, expectedInterval: expectedInterval)) {
+            produced += d.time.difference(p.time);
+          }
+        }
+      }
+    }
+    return DaySummary(
+      energyKwh: LiveStats.energyKwhBetween(series, from, to, expectedInterval: expectedInterval),
+      peak: peak.guc > 0 ? peak : null,
+      firstProduction: first,
+      lastProduction: last,
+      productionTime: produced,
+    );
+  }
+}

@@ -1,182 +1,150 @@
+import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:solar_app/models/chart_config.dart';
 import 'package:solar_app/models/solar_data.dart';
 import 'package:solar_app/screens/dashboard/history_tab.dart';
-import 'package:solar_app/widgets/chart_card.dart';
+import 'package:solar_app/widgets/history/history_widgets.dart';
+
+final DateTime kNow = DateTime(2026, 5, 10, 18, 0);
+
+SolarData olcum(DateTime t, double guc, {double ortam = 20}) => SolarData(
+      time: t,
+      ortamSicaklik: ortam,
+      ortamNem: 50,
+      panelSicaklik: 30,
+      akim: 0.1,
+      gerilim: 5,
+      isinim: guc * 500,
+      rawGuc: guc,
+    );
+
+/// 08:00–16:00 arası 10 dakikada bir, öğlen 1 W'a çıkan üretim.
+List<SolarData> gun(DateTime day, {double k = 1}) => [
+      for (int m = 8 * 60; m <= 16 * 60; m += 10)
+        olcum(day.add(Duration(minutes: m)), k * (1 - ((m - 720) / 240).abs()).clamp(0.0, 1.0)),
+    ];
+
+Future<void> pumpHistory(
+  WidgetTester tester, {
+  DateTime? date,
+  List<SolarData> dayData = const [],
+  List<SolarData> previous = const [],
+  bool isLoading = false,
+  String? error,
+  bool truncated = false,
+  List<ChartConfig>? configs,
+  ValueChanged<DateTime>? onDateChanged,
+  VoidCallback? onRetry,
+  void Function(int, ChartConfig)? onChanged,
+}) async {
+  tester.view.physicalSize = const Size(1000, 2400);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(() => tester.view.resetPhysicalSize());
+  await tester.pumpWidget(MaterialApp(
+    home: Scaffold(
+      body: SingleChildScrollView(
+        child: HistoryTab(
+          selectedDate: date ?? DateTime(2026, 5, 9),
+          dayData: dayData,
+          previousDayData: previous,
+          truncated: truncated,
+          isLoading: isLoading,
+          errorMessage: error,
+          chartConfigs: configs ?? [ChartConfig(xParameter: 'Zaman', y1Parameter: 'Güç')],
+          onDateChanged: onDateChanged ?? (_) {},
+          onPickDate: () {},
+          onAddChart: () {},
+          onRemoveChart: (_) {},
+          onChartConfigChanged: onChanged ?? (_, _) {},
+          onRetry: onRetry,
+          birimFiyat: 2.0,
+          firstDate: DateTime(2026, 3, 1),
+          clock: () => kNow,
+        ),
+      ),
+    ),
+  ));
+  await tester.pump();
+}
 
 void main() {
-  group('HistoryTab Widget Tests', () {
-    testWidgets('1. Yükleniyor durumunda CircularProgressIndicator çizer', (tester) async {
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: HistoryTab(
-              selectedDate: DateTime(2026, 5, 10),
-              historyIntervalData: const [],
-              isLoadingHistory: true,
-              historyErrorMessage: null,
-              historyChartConfigs: [
-                ChartConfig(xParameter: 'Zaman', y1Parameter: 'Güç', y1Color: Colors.teal),
-              ],
-              onDateTap: () {},
-              onAddChart: () {},
-              onRemoveChart: (_) {},
-              onChartConfigChanged: (index, config) {},
-            ),
-          ),
-        ),
-      );
-
+  group('HistoryTab', () {
+    testWidgets('Yüklenirken ilerleme göstergesi ve tarih çubuğu görünür', (tester) async {
+      await pumpHistory(tester, isLoading: true);
       expect(find.byType(CircularProgressIndicator), findsOneWidget);
-      expect(find.text('Tarih Seç: 10.05.2026'), findsOneWidget);
+      expect(find.text('Cumartesi, 9 Mayıs 2026'), findsOneWidget);
       expect(find.text('Yeni Grafik Ekle'), findsOneWidget);
     });
 
-    testWidgets('2. Hata durumunda hata metnini ve Tekrar Dene butonunu gösterir, callback tetiklenir', (tester) async {
-      bool retryCalled = false;
+    testWidgets('Hata metni ve tekrar dene düğmesi', (tester) async {
+      var retried = false;
+      await pumpHistory(tester, error: 'Bağlantı hatası', onRetry: () => retried = true);
+      expect(find.text('Bağlantı hatası'), findsOneWidget);
+      await tester.tap(find.text('Tekrar dene'));
+      expect(retried, isTrue);
+    });
 
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: HistoryTab(
-              selectedDate: DateTime(2026, 5, 10),
-              historyIntervalData: const [],
-              isLoadingHistory: false,
-              historyErrorMessage: 'Geçmiş verisi yüklenirken hata oluştu.',
-              historyChartConfigs: [
-                ChartConfig(xParameter: 'Zaman', y1Parameter: 'Güç', y1Color: Colors.teal),
-              ],
-              onDateTap: () {},
-              onAddChart: () {},
-              onRemoveChart: (_) {},
-              onChartConfigChanged: (index, config) {},
-              onRetry: () => retryCalled = true,
-            ),
-          ),
-        ),
+    testWidgets('Ölçüm olmayan gün için bilgi kartı', (tester) async {
+      await pumpHistory(tester);
+      expect(find.text('Cumartesi, 9 Mayıs 2026 için ölçüm yok.'), findsOneWidget);
+    });
+
+    testWidgets('Önceki/sonraki gün ve Bugün düğmeleri', (tester) async {
+      final asked = <DateTime>[];
+      await pumpHistory(tester, onDateChanged: asked.add);
+      await tester.tap(find.byTooltip('Önceki gün'));
+      await tester.tap(find.byTooltip('Sonraki gün'));
+      await tester.tap(find.text('Bugün'));
+      expect(asked, [DateTime(2026, 5, 8), DateTime(2026, 5, 10), DateTime(2026, 5, 10)]);
+
+      // Bugündeyken ileri gidilemez ve "Bugün" düğmesi yoktur
+      asked.clear();
+      await pumpHistory(tester, date: DateTime(2026, 5, 10), onDateChanged: asked.add);
+      await tester.tap(find.byTooltip('Sonraki gün'));
+      expect(asked, isEmpty);
+      expect(find.text('Bugün · 10 Mayıs'), findsOneWidget);
+    });
+
+    testWidgets('Günün özeti önceki günle kıyaslanır', (tester) async {
+      final day = DateTime(2026, 5, 9);
+      await pumpHistory(tester, dayData: gun(day), previous: gun(DateTime(2026, 5, 8), k: 0.5));
+      expect(find.text('GÜNÜN ÖZETİ'), findsOneWidget);
+      // Üçgen profil: 8 saat × 1 W / 2 = 4 Wh
+      expect(find.textContaining('4.00', findRichText: true), findsOneWidget);
+      expect(find.textContaining('%100 önceki güne göre'), findsOneWidget);
+      expect(find.textContaining('12:00', findRichText: true), findsWidgets);
+      expect(find.text('7 sa 40 dk'), findsOneWidget);
+      expect(find.text('08:10 – 15:50'), findsOneWidget);
+    });
+
+    testWidgets('Grafik kartı: ayar penceresi ve önceki gün anahtarı', (tester) async {
+      ChartConfig? changed;
+      final config = ChartConfig(xParameter: 'Zaman', y1Parameter: 'Güç');
+      await pumpHistory(
+        tester,
+        dayData: gun(DateTime(2026, 5, 9)),
+        previous: gun(DateTime(2026, 5, 8)),
+        configs: [config],
+        onChanged: (_, c) => changed = c,
       );
+      expect(find.byType(HistoryChartCard), findsOneWidget);
+      expect(find.byTooltip('Grafiği Sil'), findsNothing); // tek grafik silinemez
 
-      expect(find.text('Geçmiş verisi yüklenirken hata oluştu.'), findsOneWidget);
-      expect(find.text('Tekrar Dene'), findsOneWidget);
-
-      await tester.tap(find.text('Tekrar Dene'));
+      await tester.tap(find.text('Önceki günü göster'));
       await tester.pump();
+      expect(changed?.compareYesterday, isTrue);
 
-      expect(retryCalled, isTrue);
+      await tester.tap(find.byTooltip('Grafik Ayarları'));
+      await tester.pumpAndSettle();
+      expect(find.text('Grafik Ayarları'), findsWidgets);
+      expect(find.text('Hazır'), findsOneWidget);
     });
 
-    testWidgets('3. Boş gün durumunda (tüm veriler null) bilgilendirme metni gösterir', (tester) async {
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: HistoryTab(
-              selectedDate: DateTime(2026, 5, 10),
-              historyIntervalData: const [null, null, null],
-              isLoadingHistory: false,
-              historyErrorMessage: null,
-              historyChartConfigs: [
-                ChartConfig(xParameter: 'Zaman', y1Parameter: 'Güç', y1Color: Colors.teal),
-              ],
-              onDateTap: () {},
-              onAddChart: () {},
-              onRemoveChart: (_) {},
-              onChartConfigChanged: (index, config) {},
-            ),
-          ),
-        ),
-      );
-
-      expect(find.text('Seçilen güne ait veri bulunamadı.'), findsOneWidget);
-    });
-
-    testWidgets('4. Veri var durumunda grafik kartı ve kontroller doğru çizilir, callbackler tetiklenir', (tester) async {
-      tester.view.physicalSize = const Size(1200, 3000);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(() => tester.view.resetPhysicalSize());
-
-      bool dateTapped = false;
-      bool addChartTapped = false;
-      int? removedIndex;
-      bool configChanged = false;
-
-      final t1 = DateTime(2026, 5, 10, 10, 0);
-      final t2 = DateTime(2026, 5, 10, 10, 10);
-      final d1 = SolarData(
-        time: t1,
-        gerilim: 220,
-        akim: 5,
-        ortamSicaklik: 25,
-        ortamNem: 40,
-        panelSicaklik: 30,
-        isinim: 500,
-        rawGuc: 1100,
-      );
-      final d2 = SolarData(
-        time: t2,
-        gerilim: 220,
-        akim: 6,
-        ortamSicaklik: 25,
-        ortamNem: 40,
-        panelSicaklik: 31,
-        isinim: 600,
-        rawGuc: 1320,
-      );
-
-      final config1 = ChartConfig(
-        xParameter: 'Zaman',
-        y1Parameter: 'Güç',
-        y1Color: Colors.teal,
-      );
-      final config2 = ChartConfig(
-        xParameter: 'Zaman',
-        y1Parameter: 'Gerilim',
-        y1Color: Colors.blue,
-      );
-
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: SingleChildScrollView(
-              child: HistoryTab(
-                selectedDate: DateTime(2026, 5, 10),
-                historyIntervalData: [d1, d2],
-                isLoadingHistory: false,
-                historyErrorMessage: null,
-                historyChartConfigs: [config1, config2],
-                onDateTap: () => dateTapped = true,
-                onAddChart: () => addChartTapped = true,
-                onRemoveChart: (idx) => removedIndex = idx,
-                onChartConfigChanged: (idx, cfg) => configChanged = true,
-              ),
-            ),
-          ),
-        ),
-      );
-
-      // Başlık butonları
-      expect(find.text('Tarih Seç: 10.05.2026'), findsOneWidget);
-      await tester.tap(find.text('Tarih Seç: 10.05.2026'));
-      expect(dateTapped, isTrue);
-
-      expect(find.text('Yeni Grafik Ekle'), findsOneWidget);
-      await tester.tap(find.text('Yeni Grafik Ekle'));
-      expect(addChartTapped, isTrue);
-
-      // İki adet ChartCard bulunmalı
-      expect(find.byType(ChartCard), findsNWidgets(2));
-
-      // İlk kartın sil butonuna basıldığında onRemoveChart tetiklenmeli
-      final deleteButtons = find.byTooltip('Grafiği Sil');
-      expect(deleteButtons, findsNWidgets(2));
-      await tester.tap(deleteButtons.first);
-      expect(removedIndex, 0);
-
-      // Normalize Switch toggle edilince onChartConfigChanged tetiklenmeli
-      final switches = find.byType(Switch);
-      expect(switches, findsWidgets);
-      await tester.tap(switches.first);
-      expect(configChanged, isTrue);
+    testWidgets('Kayıt sınırına takılan gün için uyarı', (tester) async {
+      await pumpHistory(tester, dayData: gun(DateTime(2026, 5, 9)), truncated: true);
+      expect(find.textContaining('günün yalnızca bir kısmı'), findsOneWidget);
+      expect(find.byType(LineChart), findsOneWidget);
     });
   });
 }
