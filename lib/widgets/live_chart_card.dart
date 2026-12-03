@@ -9,6 +9,17 @@ import '../models/solar_data.dart';
 import '../services/live_series_service.dart';
 import '../utils/chart_utils.dart';
 
+/// Parmak (veya fare) grafiğin üzerindeyken true: bu sürede zaman ekseni kaymaz.
+/// Bırakınca, bir noktanın üstünde bırakılsa bile, false olur.
+bool isTouchHolding(FlTouchEvent event) =>
+    event is FlTapDownEvent ||
+    event is FlPanDownEvent ||
+    event is FlPanStartEvent ||
+    event is FlPanUpdateEvent ||
+    event is FlLongPressStart ||
+    event is FlLongPressMoveUpdate ||
+    event is FlPointerHoverEvent;
+
 class LiveChartCard extends StatefulWidget {
   final ChartConfig config;
   final LiveSeriesService liveService;
@@ -597,6 +608,12 @@ class _LiveChartCardState extends State<LiveChartCard> with SingleTickerProvider
     double y2Min = y2Raw.isNotEmpty ? y2Raw.reduce((a, b) => a < b ? a : b) : 0;
     double y2Max = y2Raw.isNotEmpty ? y2Raw.reduce((a, b) => a > b ? a : b) : 0;
 
+    // Farklı birimli Y2, sağda kendi ekseninde çizilir (ör. Güç W + Işınım W/m²)
+    final bool dualAxis = hasY2 &&
+        !widget.config.isNormalized &&
+        ChartUtils.getUnit(widget.config.y1Parameter) != ChartUtils.getUnit(widget.config.y2Parameter!);
+    double y2AxisMin = 0, y2AxisMax = 1, y2Step = 1;
+
     // Y Ekseni Sınırları & Histerezis
     double minY = 0.0;
     double maxY = 1.0;
@@ -608,7 +625,7 @@ class _LiveChartCardState extends State<LiveChartCard> with SingleTickerProvider
     } else {
       double dataMin = y1Min;
       double dataMax = y1Max;
-      if (hasY2) {
+      if (hasY2 && !dualAxis) {
         if (y2Min < dataMin) dataMin = y2Min;
         if (y2Max > dataMax) dataMax = y2Max;
       }
@@ -642,7 +659,18 @@ class _LiveChartCardState extends State<LiveChartCard> with SingleTickerProvider
       axisStep = ChartUtils.niceStep(maxY - minY);
       minY = (minY / axisStep).floorToDouble() * axisStep;
       maxY = (maxY / axisStep).ceilToDouble() * axisStep;
+
+      if (dualAxis) {
+        final ticks = ((maxY - minY) / axisStep).round();
+        final ax = ChartUtils.secondaryAxis(y2Min, y2Max, ticks);
+        y2AxisMin = ax.min;
+        y2Step = ax.step;
+        y2AxisMax = ax.min + ticks * ax.step;
+      }
     }
+    // Sağ eksen değerini sol eksen ölçeğine (ve geri) çevirir
+    double toLeft(double v) => minY + (v - y2AxisMin) / (y2AxisMax - y2AxisMin) * (maxY - minY);
+    double toRight(double v) => y2AxisMin + (v - minY) / (maxY - minY) * (y2AxisMax - y2AxisMin);
 
     // X Ekseni Sınırları
     double minX = 0;
@@ -697,7 +725,7 @@ class _LiveChartCardState extends State<LiveChartCard> with SingleTickerProvider
         final double rawY2 = ChartUtils.getValue(d, widget.config.y2Parameter!);
         y2Val = widget.config.isNormalized
             ? ChartUtils.normalizeValue(rawY2, y2Min, y2Max)
-            : rawY2;
+            : (dualAxis ? toLeft(rawY2) : rawY2);
       }
 
       if (isTimeX) {
@@ -757,18 +785,8 @@ class _LiveChartCardState extends State<LiveChartCard> with SingleTickerProvider
       lineTouchData: LineTouchData(
         handleBuiltInTouches: true,
         touchCallback: (FlTouchEvent event, LineTouchResponse? response) {
-          if (event is FlPanDownEvent || event is FlLongPressStart || event is FlTapDownEvent) {
-            _isInteracting = true;
-          } else if (event is FlPanEndEvent ||
-              event is FlLongPressEnd ||
-              event is FlTapUpEvent ||
-              event is FlPointerHoverEvent) {
-            if (response == null ||
-                response.lineBarSpots == null ||
-                response.lineBarSpots!.isEmpty) {
-              _isInteracting = false;
-            }
-          }
+          // Parmak ekrandayken eksen durur; kalkınca (bir noktanın üstünde olsa bile) kaymaya devam eder
+          _isInteracting = isTouchHolding(event);
         },
         touchTooltipData: LineTouchTooltipData(
           getTooltipColor: (spot) => isDark ? const Color(0xFF2C2C2C) : Colors.white,
@@ -787,7 +805,7 @@ class _LiveChartCardState extends State<LiveChartCard> with SingleTickerProvider
                   xStr = '${spot.x.toStringAsFixed(1)} ${ChartUtils.getUnit(widget.config.xParameter)}';
                 }
 
-                double displayVal = spot.y;
+                double displayVal = (dualAxis && !isY1) ? toRight(spot.y) : spot.y;
                 if (widget.config.isNormalized) {
                   final norm = (spot.y - 0.1) / 0.8;
                   displayVal = isY1 ? (norm * (y1Max - y1Min) + y1Min) : (norm * (y2Max - y2Min) + y2Min);
@@ -822,7 +840,23 @@ class _LiveChartCardState extends State<LiveChartCard> with SingleTickerProvider
       ),
       titlesData: FlTitlesData(
         topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-        rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+        rightTitles: AxisTitles(
+          sideTitles: SideTitles(
+            showTitles: dualAxis,
+            reservedSize: 42,
+            interval: yInterval > 0 ? yInterval : 1,
+            getTitlesWidget: (value, meta) {
+              if (value < minY || value > maxY) return const SizedBox.shrink();
+              return Padding(
+                padding: const EdgeInsets.only(left: 6.0),
+                child: Text(
+                  toRight(value).toStringAsFixed(ChartUtils.decimalsForStep(y2Step)),
+                  style: TextStyle(fontSize: 10, color: widget.config.y2Color ?? Colors.blue),
+                ),
+              );
+            },
+          ),
+        ),
         leftTitles: AxisTitles(
           sideTitles: SideTitles(
             showTitles: true,
@@ -834,7 +868,7 @@ class _LiveChartCardState extends State<LiveChartCard> with SingleTickerProvider
                 padding: const EdgeInsets.only(right: 6.0),
                 child: Text(
                   value.toStringAsFixed(yDecimals),
-                  style: TextStyle(fontSize: 10, color: axisTextColor),
+                  style: TextStyle(fontSize: 10, color: dualAxis ? widget.config.y1Color : axisTextColor),
                 ),
               );
             },

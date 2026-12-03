@@ -154,6 +154,37 @@ class ChartUtils {
     return k * mag;
   }
 
+  /// [x]'ten küçük olmayan en küçük yuvarlak sayı (1, 2, 5 × 10^n).
+  static double niceCeil(double x) {
+    if (!x.isFinite || x <= 0) return 1;
+    final mag = math.pow(10, (math.log(x) / math.ln10).floor()).toDouble();
+    final n = x / mag;
+    final double k = n <= 1 ? 1 : (n <= 2 ? 2 : (n <= 5 ? 5 : 10));
+    return k * mag;
+  }
+
+  /// Sağdaki ikinci eksen: soldaki eksenle aynı sayıda ([ticks]) aralığa bölünen,
+  /// [lo]..[hi] verisini kapsayan yuvarlak başlangıç ve adım. Negatif olmayan
+  /// veride eksen sıfırın altına inmez.
+  static ({double min, double step}) secondaryAxis(double lo, double hi, int ticks) {
+    if (ticks < 1) ticks = 1;
+    if (hi < lo) {
+      final t = lo;
+      lo = hi;
+      hi = t;
+    }
+    var span = hi - lo;
+    if (span <= 0) span = hi.abs() > 0 ? hi.abs() * 0.2 : 1;
+    var step = niceCeil(span * 1.1 / ticks);
+    for (var i = 0; i < 8; i++) {
+      var min = (lo / step).floorToDouble() * step;
+      if (lo >= 0 && min < 0) min = 0;
+      if (min + ticks * step >= hi) return (min: min, step: step);
+      step = niceCeil(step * 1.01);
+    }
+    return (min: lo, step: span / ticks);
+  }
+
   /// [step] adımıyla yazılan eksen etiketleri için ondalık sayısı.
   static int decimalsForStep(double step) {
     if (step >= 1) return 0;

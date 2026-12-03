@@ -1,3 +1,5 @@
+import 'package:fl_chart/fl_chart.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:solar_app/models/chart_config.dart';
@@ -108,5 +110,39 @@ void mainCanli() {
     await tester.pump();
     expect(config.timeWindow, '24sa');
     expect(find.text('Son 1sa içinde ölçüm yok'), findsNothing);
+  });
+
+  testWidgets('Farklı birimli iki seri sağda ayrı eksenle çizilir', (tester) async {
+    final buffer = SolarSeriesBuffer();
+    final now = DateTime.now();
+    for (int i = 0; i < 6; i++) {
+      buffer.add(_olcum(now.subtract(Duration(minutes: 5 - i)), guc: 1.0 + i * 0.1));
+    }
+    await _pump(tester, LiveSeriesService(buffer: buffer),
+        ChartConfig(xParameter: 'Zaman', y1Parameter: 'Güç', y2Parameter: 'Işınım', timeWindow: '15dk'));
+    final chart = tester.widget<LineChart>(find.byType(LineChart));
+    final titles = chart.data.titlesData;
+    expect(titles.rightTitles.sideTitles.showTitles, isTrue);
+    // Güç ekseni ışınıma göre ezilmemeli: sol eksen 600'e kadar uzamaz
+    expect(chart.data.maxY, lessThan(10));
+  });
+
+  testWidgets('Aynı birimli iki seri tek eksende kalır', (tester) async {
+    final buffer = SolarSeriesBuffer();
+    final now = DateTime.now();
+    for (int i = 0; i < 6; i++) {
+      buffer.add(_olcum(now.subtract(Duration(minutes: 5 - i))));
+    }
+    await _pump(tester, LiveSeriesService(buffer: buffer),
+        ChartConfig(xParameter: 'Zaman', y1Parameter: 'Ortam Sıcaklığı', y2Parameter: 'Panel Sıcaklığı', timeWindow: '15dk'));
+    final chart = tester.widget<LineChart>(find.byType(LineChart));
+    expect(chart.data.titlesData.rightTitles.sideTitles.showTitles, isFalse);
+  });
+
+  test('Parmak kalkınca grafik kaymaya devam eder', () {
+    expect(isTouchHolding(FlPanUpdateEvent(DragUpdateDetails(globalPosition: Offset.zero))), isTrue);
+    expect(isTouchHolding(FlTapUpEvent(TapUpDetails(kind: PointerDeviceKind.touch))), isFalse);
+    expect(isTouchHolding(FlPanEndEvent(DragEndDetails())), isFalse);
+    expect(isTouchHolding(FlLongPressEnd(const LongPressEndDetails())), isFalse);
   });
 }
