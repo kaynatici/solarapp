@@ -76,7 +76,10 @@ kullanır; bu adres de aynı fonksiyona gider.
    `https://espressif.github.io/arduino-esp32/package_esp32_index.json`
    Ardından **Kart Yöneticisi**'nden **esp32 by Espressif Systems** kurun.
 2. **Kütüphane Yöneticisi**'nden (yalnızca kullandığınız sensörler için):
-   `Adafruit INA219`, `DHT sensor library`, `OneWire`, `DallasTemperature`.
+   `INA226` (Rob Tillaart), `BH1750` (Christopher Laws), `Adafruit AHTX0`,
+   `OneWire`, `DallasTemperature`.
+   Bağlantı: INA226, BH1750 ve AHT20 aynı I2C hattına (SDA → GPIO21, SCL → GPIO22, 3V3, GND);
+   DS18B20 veri ucu GPIO4'e, 4,7 kΩ ile 3V3'e. Panel akımı INA226'nın IN+ → IN- yolundan geçer.
 3. `esp32/solar_cihaz/config.example.h` dosyasını aynı klasöre **`config.h`** adıyla
    kopyalayıp düzenleyin:
    - `WIFI_SSID`, `WIFI_SIFRE`
@@ -90,7 +93,7 @@ kullanır; bu adres de aynı fonksiyona gider.
    - `PANEL_ADI`, `PANEL_ENLEM`, `PANEL_BOYLAM`
    - `PANEL_GUCU_W`: panel etiket gücü, ör. 12 V × 0,15 A ≈ `1.8`. "Üretim durdu"
      uyarısı ve beklenen üretim buna göre ölçeklenir.
-   - Kullanmadığınız sensörleri `0` yapın. Akım/gerilim (`SENSOR_INA219` veya kendi
+   - Kullanmadığınız sensörleri `0` yapın. Akım/gerilim (`SENSOR_INA226` veya kendi
      okuma kodunuz) zorunludur.
    `config.h` `.gitignore`'dadır; GitHub'a gönderilmez.
 4. `esp32/solar_cihaz/solar_cihaz.ino`'yu açın, kart olarak **ESP32 Dev Module** seçip

@@ -9,9 +9,11 @@
  * sonra uygulamada "Kayıt ol" ekranında CIHAZ_ID + ESLESTIRME_KODU ile hesap açılır.
  *
  * Gerekli kütüphaneler (Arduino IDE > Kütüphane Yöneticisi), yalnızca açık sensörler için:
- *   - Adafruit INA219
- *   - DHT sensor library (Adafruit)
- *   - OneWire, DallasTemperature
+ *   - INA226 (Rob Tillaart)          akım/gerilim
+ *   - BH1750 (Christopher Laws)      ışık (lux -> W/m²)
+ *   - Adafruit AHTX0                 AHT20 ortam sıcaklığı/nemi
+ *   - OneWire, DallasTemperature     DS18B20 panel sıcaklığı
+ * INA226, BH1750 ve AHT20 aynı I2C hattını paylaşır (SDA=21, SCL=22).
  * Kart: "ESP32 Dev Module" (esp32 by Espressif Systems, 2.x veya 3.x)
  */
 #include <WiFi.h>
@@ -21,14 +23,19 @@
 
 #include "config.h"
 
-#if SENSOR_INA219
 #include <Wire.h>
-#include <Adafruit_INA219.h>
-Adafruit_INA219 ina219;
+#if SENSOR_INA226
+#include <INA226.h>
+INA226 ina226(INA226_ADRES);
 #endif
-#if SENSOR_DHT22
-#include <DHT.h>
-DHT dht(DHT_PIN, DHT22);
+#if SENSOR_BH1750
+#include <BH1750.h>
+BH1750 bh1750;
+#endif
+#if SENSOR_AHT20
+#include <Adafruit_AHTX0.h>
+Adafruit_AHTX0 aht20;
+bool aht20Hazir = false;
 #endif
 #if SENSOR_DS18B20
 #include <OneWire.h>
@@ -79,9 +86,9 @@ static float ortalama(double t, uint16_t n) { return n ? (float)(t / n) : NAN; }
 
 void ornekAl() {
   float akim = NAN, gerilim = NAN;
-#if SENSOR_INA219
-  akim = ina219.getCurrent_mA() / 1000.0f;
-  gerilim = ina219.getBusVoltage_V() + ina219.getShuntVoltage_mV() / 1000.0f;
+#if SENSOR_INA226
+  akim = ina226.getCurrent();                                  // A
+  gerilim = ina226.getBusVoltage() + ina226.getShuntVoltage();  // panel uçları (V)
 #endif
   akim *= AKIM_CARPANI;
   gerilim *= GERILIM_CARPANI;
@@ -92,10 +99,12 @@ void ornekAl() {
   toplam.guc += akim * gerilim;  // anlık gücün ortalaması (ortalamaların çarpımı değil)
   toplam.n++;
 
-#if SENSOR_ISINIM
-  float mv = analogReadMilliVolts(ISINIM_PIN);
-  toplam.isinim += mv * ISINIM_W_M2_PER_MV;
-  toplam.nIsinim++;
+#if SENSOR_BH1750
+  float lux = bh1750.readLightLevel();
+  if (lux >= 0) {  // negatif: okuma hatası
+    toplam.isinim += lux / LUX_PER_WM2;
+    toplam.nIsinim++;
+  }
 #endif
 #if SENSOR_DS18B20
   ds18b20.requestTemperatures();
@@ -105,10 +114,14 @@ void ornekAl() {
     toplam.nPanelSic++;
   }
 #endif
-#if SENSOR_DHT22
-  float t = dht.readTemperature(), h = dht.readHumidity();
-  if (!isnan(t)) { toplam.ortamSic += t; toplam.nOrtamSic++; }
-  if (!isnan(h)) { toplam.nem += h; toplam.nNem++; }
+#if SENSOR_AHT20
+  sensors_event_t nemOlay, sicOlay;
+  if (aht20Hazir && aht20.getEvent(&nemOlay, &sicOlay)) {
+    toplam.ortamSic += sicOlay.temperature;
+    toplam.nOrtamSic++;
+    toplam.nem += nemOlay.relative_humidity;
+    toplam.nNem++;
+  }
 #endif
 }
 
@@ -252,21 +265,24 @@ void setup() {
   delay(200);
   Serial.printf("\nSolar cihaz %s başlıyor\n", CIHAZ_ID);
 
-#if SENSOR_INA219
   Wire.begin();
-  if (!ina219.begin()) Serial.println("[sensor] INA219 bulunamadı!");
-#if INA219_1A_ARALIGI
-  ina219.setCalibration_32V_1A();  // 32 V'a kadar, ~0,04 mA çözünürlük
+#if SENSOR_INA226
+  if (!ina226.begin()) Serial.println("[sensor] INA226 bulunamadı!");
+  // 0,1 ohm şönt: en fazla 81,92 mV / 0,1 = ~0,8 A
+  ina226.setMaxCurrentShunt(INA226_MAKS_AKIM_A, INA226_SONT_OHM);
 #endif
+#if SENSOR_BH1750
+  if (!bh1750.begin(BH1750::CONTINUOUS_HIGH_RES_MODE)) Serial.println("[sensor] BH1750 bulunamadı!");
+  // Varsayılan aralık ~54.000 lux'te doyar; doğrudan güneş ~100.000 lux.
+  // MTreg=31 ile aralık ~120.000 lux'e çıkar.
+  bh1750.setMTreg(31);
 #endif
-#if SENSOR_DHT22
-  dht.begin();
+#if SENSOR_AHT20
+  aht20Hazir = aht20.begin();
+  if (!aht20Hazir) Serial.println("[sensor] AHT20 bulunamadı!");
 #endif
 #if SENSOR_DS18B20
   ds18b20.begin();
-#endif
-#if SENSOR_ISINIM
-  analogSetPinAttenuation(ISINIM_PIN, ADC_11db);
 #endif
 
 #if KOK_SERTIFIKA_KULLAN

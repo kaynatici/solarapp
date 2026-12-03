@@ -35,19 +35,19 @@
 #define OLCUM_ARALIGI_DK   10
 
 // --- Sensörler: kullanmadıklarınızı 0 yapın ---
-#define SENSOR_INA219   1   // akım/gerilim (I2C: SDA=21, SCL=22)
-// INA219 ölçüm aralığı: küçük panel (< 1 A) için 1 daha hassastır; 2 A'e kadar 0 yapın.
-#define INA219_1A_ARALIGI 1
-#define SENSOR_DHT22    1   // ortam sıcaklığı/nemi
-#define DHT_PIN         4
-#define SENSOR_DS18B20  1   // panel sıcaklığı
-#define DS18B20_PIN     15
-#define SENSOR_ISINIM   1   // analog ışınım sensörü (ör. referans hücre/piranometre)
-#define ISINIM_PIN      34
-// ADC milivoltunu W/m²'ye çeviren katsayı; sensörünüzün veri sayfasına göre kalibre edin.
-#define ISINIM_W_M2_PER_MV  0.5f
+// I2C (SDA=21, SCL=22): INA226 (0x40), BH1750 (0x23), AHT20 (0x38)
+#define SENSOR_INA226   1   // akım/gerilim, ZORUNLU
+#define INA226_ADRES        0x40
+#define INA226_SONT_OHM     0.1f   // modül üzerindeki R100 = 0,1 ohm
+#define INA226_MAKS_AKIM_A  0.8f
+#define SENSOR_BH1750   1   // ışık sensörü (lux)
+// Güneş ışığında yaklaşık 1 W/m² ≈ 120 lux. Kesin değer sahada kalibre edilir.
+#define LUX_PER_WM2     120.0f
+#define SENSOR_AHT20    1   // ortam sıcaklığı/nemi
+#define SENSOR_DS18B20  1   // panel sıcaklığı (4,7 kΩ pull-up ile)
+#define DS18B20_PIN     4
 
-// INA219 yerine harici şönt/bölücü kullanıyorsanız bu katsayılarla ölçeklenir.
+// Panel ölçümü INA226 üzerinden yapılır; harici bölücü/şönt kullanıyorsanız ölçekleyin.
 #define AKIM_CARPANI    1.0f
 #define GERILIM_CARPANI 1.0f
 
