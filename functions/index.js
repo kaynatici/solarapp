@@ -1,10 +1,12 @@
 const {setGlobalOptions} = require("firebase-functions");
 const {onDocumentCreated} = require("firebase-functions/v2/firestore");
 const {onSchedule} = require("firebase-functions/v2/scheduler");
+const {onRequest, onCall, HttpsError} = require("firebase-functions/v2/https");
 const {logger} = require("firebase-functions");
 const {initializeApp} = require("firebase-admin/app");
 const {getFirestore, FieldValue, FieldPath, Timestamp} = require("firebase-admin/firestore");
 const {getMessaging} = require("firebase-admin/messaging");
+const {getAuth} = require("firebase-admin/auth");
 
 const {
   LEGACY_PANEL_ID,
@@ -14,9 +16,12 @@ const {
   findInvalidTokens,
 } = require("./bildirim");
 const ozet = require("./ozet");
+const cihaz = require("./cihaz");
+const beklenen = require("./beklenen");
 
-// Konteyner limitleri maliyet kontrolü için belirlendi
-setGlobalOptions({maxInstances: 10});
+// Bölge Firestore veritabanıyla aynı olmalı (kurulumda europe-west1 seçilir).
+// Konteyner limitleri maliyet kontrolü için belirlendi.
+setGlobalOptions({region: "europe-west1", maxInstances: 10});
 
 initializeApp();
 const db = getFirestore();
@@ -192,3 +197,383 @@ exports.gunlukOzetleriGuncelle = onSchedule(
       }
     },
 );
+
+// ---------------------------------------------------------------------------
+// ESP32 ölçüm alma
+// ---------------------------------------------------------------------------
+
+/**
+ * Bir panel için uyarı bildirimleri yazar ve uyarı zamanlarını günceller (batch'e ekler).
+ * @param {FirebaseFirestore.WriteBatch} batch
+ * @param {string} panelId
+ * @param {Array<{kategori: string, tip: string, baslik: string, mesaj: string}>} uyarilar
+ * @param {number} nowMs
+ */
+function uyarilariYaz(batch, panelId, uyarilar, nowMs) {
+  const panelRef = db.doc(`paneller/${panelId}`);
+  for (const u of uyarilar) {
+    batch.set(panelRef.collection("bildirimler").doc(), {
+      ...u,
+      okundu: false,
+      zaman_damgasi: Timestamp.fromMillis(nowMs),
+    });
+    batch.update(panelRef, {[`uyariDurumu.${u.kategori}`]: nowMs});
+  }
+}
+
+/**
+ * ESP32'den ölçüm alır.
+ *
+ *   POST https://europe-west1-<proje>.cloudfunctions.net/olcumGonder
+ *   X-Cihaz-Id: SOLAR-A1B2C3
+ *   Authorization: Bearer <cihaz anahtarı>
+ *   {"akim": 1.2, "gerilim": 18.4, "isinim": 640, ...}           tek ölçüm
+ *   {"olcumler": [{..., "zaman": 1735462800}, ...]}              toplu (en fazla 200)
+ *
+ * Bilinmeyen bir cihaz ilk isteğinde gövdede "eslestirmeKodu" (ve isteğe bağlı
+ * "ad", "enlem", "boylam", "aralikDk") göndererek kendini ve panelini kaydeder;
+ * anahtar ve kod yalnızca özet (SHA-256) olarak saklanır.
+ */
+exports.olcumGonder = onRequest(async (req, res) => {
+  if (req.method !== "POST") {
+    res.status(405).json({hata: "Yalnızca POST."});
+    return;
+  }
+  const cihazId = req.get("X-Cihaz-Id");
+  const authHeader = req.get("Authorization") || "";
+  const anahtar = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : "";
+  if (!cihaz.isValidCihazId(cihazId) || !anahtar) {
+    res.status(401).json({hata: "X-Cihaz-Id ve Authorization: Bearer <anahtar> başlıkları gerekli."});
+    return;
+  }
+
+  const body = req.body || {};
+  const liste = cihaz.parseOlcumListesi(body);
+  if (liste.hata) {
+    res.status(400).json({hata: liste.hata});
+    return;
+  }
+
+  const nowMs = Date.now();
+  const gecerli = [];
+  const red = [];
+  liste.olcumler.forEach((raw, i) => {
+    const r = cihaz.validateOlcum(raw, nowMs);
+    if (r.hata) red.push({sira: i, hata: r.hata});
+    else gecerli.push(r.olcum);
+  });
+  if (gecerli.length === 0) {
+    res.status(400).json({hata: "Geçerli ölçüm yok.", red});
+    return;
+  }
+
+  const cihazRef = db.doc(`cihazlar/${cihazId}`);
+  let sonuc;
+  try {
+    sonuc = await db.runTransaction(async (tx) => {
+      const c = await tx.get(cihazRef);
+      if (c.exists) {
+        if (!cihaz.matchesHash(anahtar, c.get("anahtarHash"))) return {durum: 401};
+        const panelId = c.get("panelId");
+        const panel = await tx.get(db.doc(`paneller/${panelId}`));
+        return {durum: 200, panelId, panel: panel.data() || {}, yeni: false};
+      }
+      const hata = cihaz.validateIlkKayit(anahtar, body.eslestirmeKodu);
+      if (hata) return {durum: 403, hata};
+      const panelId = cihazId;
+      const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+      tx.set(cihazRef, {
+        anahtarHash: cihaz.hash(anahtar),
+        eslestirmeKoduHash: cihaz.hash(String(body.eslestirmeKodu).trim()),
+        panelId,
+        olusturmaTarihi: FieldValue.serverTimestamp(),
+      });
+      tx.set(db.doc(`paneller/${panelId}`), {
+        ad: typeof body.ad === "string" && body.ad.trim() ? body.ad.trim().slice(0, 60) : cihazId,
+        enlem: num(body.enlem),
+        boylam: num(body.boylam),
+        birimFiyat: num(body.birimFiyat),
+        olcumAraligiDk: Math.max(1, Math.min(60, Math.round(num(body.aralikDk)) || 10)),
+        kapasiteW: cihaz.kapasiteW(body.kapasiteW),
+        uyeUidler: [],
+        cihazId,
+        olusturmaTarihi: FieldValue.serverTimestamp(),
+      });
+      return {durum: 200, panelId, panel: {}, yeni: true};
+    });
+  } catch (e) {
+    logger.error("Ölçüm işlemi başarısız", {cihazId, error: e.message});
+    res.status(500).json({hata: "Sunucu hatası."});
+    return;
+  }
+
+  if (sonuc.durum === 401) {
+    logger.warn("Hatalı cihaz anahtarı", {cihazId});
+    res.status(401).json({hata: "Cihaz anahtarı hatalı."});
+    return;
+  }
+  if (sonuc.durum === 403) {
+    res.status(403).json({hata: sonuc.hata});
+    return;
+  }
+
+  const panelRef = db.doc(`paneller/${sonuc.panelId}`);
+  const batch = db.batch();
+  for (const o of gecerli) {
+    const {zamanMs, ...alanlar} = o;
+    batch.set(panelRef.collection("dakikalik").doc(), {
+      ...alanlar,
+      zaman_damgasi: Timestamp.fromMillis(zamanMs),
+    });
+  }
+  // Kapasite ilk kayıttan sonra eklendiyse (veya değiştiyse) panele işlenir
+  const yeniKapasite = cihaz.kapasiteW(body.kapasiteW);
+  if (!sonuc.yeni && yeniKapasite !== null && sonuc.panel.kapasiteW !== yeniKapasite) {
+    batch.update(panelRef, {kapasiteW: yeniKapasite});
+    sonuc.panel.kapasiteW = yeniKapasite;
+  }
+  const enSon = gecerli.reduce((a, b) => (b.zamanMs >= a.zamanMs ? b : a));
+  const oncekiSon = sonuc.panel.sonOlcumMs || 0;
+  if (enSon.zamanMs > oncekiSon) {
+    batch.update(panelRef, {sonOlcum: Timestamp.fromMillis(enSon.zamanMs), sonOlcumMs: enSon.zamanMs});
+    // Uyarılar yalnızca gerçekten yeni olan ölçüm için değerlendirilir (eski toplu veriler için değil).
+    if (nowMs - enSon.zamanMs < cihaz.KESINTI_ESIGI_MS) {
+      uyarilariYaz(batch, sonuc.panelId, cihaz.uyarilariBelirle(enSon, sonuc.panel, nowMs), nowMs);
+    }
+  }
+  await batch.commit();
+
+  res.status(200).json({kabul: gecerli.length, red, panelId: sonuc.panelId, yeniCihaz: sonuc.yeni});
+});
+
+/** Her 15 dakikada bir: 30 dakikadır veri göndermeyen paneller için "veri kesintisi" uyarısı. */
+exports.veriKesintisiKontrol = onSchedule(
+    {schedule: "every 15 minutes", timeZone: "Europe/Istanbul"},
+    async () => {
+      const nowMs = Date.now();
+      const snap = await db.collection("paneller")
+          .where("sonOlcumMs", "<", nowMs - cihaz.KESINTI_ESIGI_MS)
+          .get();
+      const batch = db.batch();
+      let sayi = 0;
+      for (const doc of snap.docs) {
+        const panel = doc.data();
+        if (!cihaz.kesintiUyarisiGerekli(panel, nowMs)) continue;
+        const dk = Math.round((nowMs - panel.sonOlcumMs) / 60000);
+        uyarilariYaz(batch, doc.id, [{
+          kategori: "baglanti",
+          tip: "hata",
+          baslik: "Veri gelmiyor",
+          mesaj: `${panel.ad || doc.id} cihazından ${dk} dakikadır ölçüm gelmiyor.`,
+        }], nowMs);
+        sayi++;
+      }
+      if (sayi > 0) await batch.commit();
+      logger.info("Veri kesintisi kontrolü", {incelenen: snap.size, uyari: sayi});
+    },
+);
+
+// ---------------------------------------------------------------------------
+// Kayıt ve cihaz eşleştirme
+// ---------------------------------------------------------------------------
+
+/**
+ * Cihazın eşleştirme kodunu doğrular; hatalı denemeleri sayar ve gerekirse kilitler.
+ * @param {string} cihazId
+ * @param {string} kod
+ * @return {Promise<string>} panelId
+ */
+async function eslesmeDogrula(cihazId, kod) {
+  const ref = db.doc(`cihazlar/${cihazId}`);
+  const sonuc = await db.runTransaction(async (tx) => {
+    const c = await tx.get(ref);
+    if (!c.exists) return {hata: "yok"};
+    const data = c.data();
+    const nowMs = Date.now();
+    if (cihaz.kilitliMi(data, nowMs)) return {hata: "kilitli"};
+    if (!cihaz.matchesHash(kod, data.eslestirmeKoduHash)) {
+      tx.update(ref, cihaz.hataliDenemeGuncellemesi(data, nowMs));
+      return {hata: "kod"};
+    }
+    if (data.hataliDeneme) tx.update(ref, {hataliDeneme: 0});
+    return {panelId: data.panelId};
+  });
+  if (sonuc.hata === "yok") {
+    throw new HttpsError("not-found",
+        "Bu cihaz henüz tanımlı değil. ESP32'yi açın ve ilk ölçümü göndermesini bekleyin.");
+  }
+  if (sonuc.hata === "kilitli") {
+    throw new HttpsError("resource-exhausted", "Çok fazla hatalı deneme. Bir saat sonra tekrar deneyin.");
+  }
+  if (sonuc.hata === "kod") throw new HttpsError("permission-denied", "Eşleştirme kodu hatalı.");
+  return sonuc.panelId;
+}
+
+/**
+ * Cihaz ID + eşleştirme kodu ile yeni hesap açar. Kod doğruysa hesap yetkili olarak
+ * oluşturulur ve panel hesaba bağlanır; yönetici onayı gerekmez.
+ * Giriş, uygulamada kullanıcı adından türetilen e-posta ile yapılır (bkz. cihaz.emailFor).
+ */
+exports.kayitOl = onCall(async (request) => {
+  const v = cihaz.validateKayit(request.data);
+  if (v.hata) throw new HttpsError("invalid-argument", v.hata);
+
+  const panelId = await eslesmeDogrula(v.cihazId, v.eslestirmeKodu);
+
+  let user;
+  try {
+    user = await getAuth().createUser({
+      email: cihaz.emailFor(v.kullaniciAdi),
+      password: v.sifre,
+      displayName: v.kullaniciAdi,
+    });
+  } catch (e) {
+    if (e.code === "auth/email-already-exists") {
+      throw new HttpsError("already-exists", "Bu kullanıcı adı alınmış.");
+    }
+    if (e.code === "auth/invalid-password") {
+      throw new HttpsError("invalid-argument", "Şifre en az 6 karakter olmalı.");
+    }
+    logger.error("Kullanıcı oluşturulamadı", {error: e.message});
+    throw new HttpsError("internal", "Hesap oluşturulamadı.");
+  }
+
+  try {
+    const batch = db.batch();
+    batch.set(db.doc(`kullanicilar/${user.uid}`), {
+      kullaniciAdi: v.kullaniciAdi,
+      email: user.email,
+      yetkili: true,
+      olusturmaTarihi: FieldValue.serverTimestamp(),
+    });
+    batch.update(db.doc(`paneller/${panelId}`), {uyeUidler: FieldValue.arrayUnion(user.uid)});
+    await batch.commit();
+  } catch (e) {
+    // Yarım kalan kayıt bırakılmaz: Firestore yazılamazsa hesap geri silinir.
+    await getAuth().deleteUser(user.uid).catch(() => {});
+    logger.error("Kayıt tamamlanamadı", {error: e.message});
+    throw new HttpsError("internal", "Kayıt tamamlanamadı.");
+  }
+
+  logger.info("Yeni kullanıcı", {uid: user.uid, panelId});
+  return {kullaniciAdi: v.kullaniciAdi, panelId};
+});
+
+/** Oturum açmış kullanıcının hesabına bir cihaz daha ekler. */
+exports.cihazEkle = onCall(async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Önce giriş yapın.");
+  const v = cihaz.validateEslesme(request.data);
+  if (v.hata) throw new HttpsError("invalid-argument", v.hata);
+
+  const panelId = await eslesmeDogrula(v.cihazId, v.eslestirmeKodu);
+  const batch = db.batch();
+  batch.update(db.doc(`paneller/${panelId}`), {uyeUidler: FieldValue.arrayUnion(request.auth.uid)});
+  batch.set(db.doc(`kullanicilar/${request.auth.uid}`), {yetkili: true}, {merge: true});
+  await batch.commit();
+  return {panelId};
+});
+
+// ---------------------------------------------------------------------------
+// Saatlik özet ve beklenen üretim
+// ---------------------------------------------------------------------------
+
+const SAAT_MS = 3600 * 1000;
+
+/** Saha saatine (UTC+3) göre "YYYY-MM-DD_HH" saat anahtarı. */
+function saatAnahtari(baslangicMs) {
+  return new Date(baslangicMs + 3 * SAAT_MS).toISOString().slice(0, 13).replace("T", "_");
+}
+
+/**
+ * Bir panelin [baslangicMs, baslangicMs+1sa) saatini özetler, beklenen güçle
+ * karşılaştırır, gerekirse kalibre eder ve verim uyarısı üretir.
+ * @param {FirebaseFirestore.DocumentSnapshot} panelDoc
+ * @param {number} baslangicMs
+ * @param {number} nowMs
+ */
+async function paneliSaatlikOzetle(panelDoc, baslangicMs, nowMs) {
+  const panelRef = panelDoc.ref;
+  const panel = panelDoc.data();
+  const olcumler = await panelRef.collection("dakikalik")
+      .where("zaman_damgasi", ">=", Timestamp.fromMillis(baslangicMs))
+      .where("zaman_damgasi", "<", Timestamp.fromMillis(baslangicMs + SAAT_MS))
+      .get();
+  if (olcumler.empty) return;
+
+  const o = beklenen.saatlikOzet(olcumler.docs.map((d) => d.data()));
+  const bekW = beklenen.beklenenGuc(o, panel.kalibrasyon);
+  const oran = bekW !== null && bekW > 0 && o.ortGuc !== null ? o.ortGuc / bekW : null;
+  await panelRef.collection("saatlik").doc(saatAnahtari(baslangicMs)).set({
+    ...o,
+    enerji_kwh: o.enerjiKwh,
+    beklenenGuc: bekW,
+    oran,
+    zaman_damgasi: Timestamp.fromMillis(baslangicMs),
+  });
+
+  const son = await panelRef.collection("saatlik")
+      .orderBy("zaman_damgasi", "desc")
+      .limit(beklenen.KALIBRASYON.gunPenceresi * 24)
+      .get();
+  const saatler = son.docs.map((d) => d.data());
+
+  const guncelle = {};
+  if (!panel.kalibrasyon) {
+    // Sıfırlamadan önceki (ör. kirli paneldeki) saatler kalibrasyona girmez
+    const baslangic = panel.kalibrasyonBaslangicMs || 0;
+    const kalSaatler = saatler.filter((s) => s.zaman_damgasi.toMillis() >= baslangic);
+    const k = beklenen.kalibrasyonHesapla(kalSaatler);
+    if (k) {
+      guncelle.kalibrasyon = {...k, tarih: Timestamp.fromMillis(nowMs)};
+      logger.info("Panel kalibre edildi", {panelId: panelDoc.id, ...k});
+    } else {
+      guncelle.kalibrasyonIlerleme = {
+        uygunSaat: beklenen.uygunSaatSayisi(kalSaatler),
+        gerekli: beklenen.KALIBRASYON.minSaat,
+      };
+    }
+  }
+
+  const batch = db.batch();
+  const uyari = beklenen.verimUyarisi(saatler, panel, nowMs);
+  if (uyari) uyarilariYaz(batch, panelDoc.id, [uyari], nowMs);
+  if (Object.keys(guncelle).length) batch.update(panelRef, guncelle);
+  await batch.commit();
+}
+
+/** Her saat başından 5 dk sonra, bir önceki saati özetler. */
+exports.saatlikOzetle = onSchedule(
+    {schedule: "5 * * * *", timeZone: "Europe/Istanbul", timeoutSeconds: 300},
+    async () => {
+      const nowMs = Date.now();
+      const baslangicMs = Math.floor(nowMs / SAAT_MS) * SAAT_MS - SAAT_MS;
+      // Yalnızca son iki saatte veri göndermiş paneller
+      const paneller = await db.collection("paneller").where("sonOlcumMs", ">=", baslangicMs - SAAT_MS).get();
+      for (const p of paneller.docs) {
+        try {
+          await paneliSaatlikOzetle(p, baslangicMs, nowMs);
+        } catch (e) {
+          logger.error("Saatlik özet hatası", {panelId: p.id, error: e.message});
+        }
+      }
+    },
+);
+
+/** Panel temizlendikten veya donanım değiştikten sonra kalibrasyonu baştan başlatır. */
+exports.kalibrasyonuSifirla = onCall(async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Önce giriş yapın.");
+  const panelId = request.data && request.data.panelId;
+  if (typeof panelId !== "string" || !panelId) throw new HttpsError("invalid-argument", "panelId gerekli.");
+  const ref = db.doc(`paneller/${panelId}`);
+  const snap = await ref.get();
+  if (!snap.exists || !(snap.get("uyeUidler") || []).includes(request.auth.uid)) {
+    throw new HttpsError("permission-denied", "Bu panele erişiminiz yok.");
+  }
+  await ref.update({
+    kalibrasyon: FieldValue.delete(),
+    kalibrasyonIlerleme: {uygunSaat: 0, gerekli: beklenen.KALIBRASYON.minSaat},
+    kalibrasyonBaslangicMs: Date.now(),
+  });
+  return {ok: true};
+});
+

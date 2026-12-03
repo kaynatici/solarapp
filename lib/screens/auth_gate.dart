@@ -4,10 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/panel.dart';
+import '../services/auth_service.dart';
 import '../services/fcm_service.dart';
 import '../services/panel_paths.dart';
 import '../services/panel_repository.dart';
 import '../services/solar_repository.dart';
+import '../widgets/add_device_dialog.dart';
 import 'access_pending_page.dart';
 import 'solar_dashboard_page.dart';
 
@@ -21,6 +23,7 @@ class AuthGate extends StatefulWidget {
   final FcmService? fcmService;
   final Future<Map<String, dynamic>?> Function(String uid)? userDocFetcher;
   final Future<void> Function(String uid, Map<String, dynamic> data)? userDocCreator;
+  final AuthService? authService;
 
   const AuthGate({
     super.key,
@@ -30,6 +33,7 @@ class AuthGate extends StatefulWidget {
     this.fcmService,
     this.userDocFetcher,
     this.userDocCreator,
+    this.authService,
   });
 
   @override
@@ -250,6 +254,13 @@ class _AuthGateState extends State<AuthGate> {
     }
   }
 
+  Future<void> _addDevice() async {
+    final added = await showAddDeviceDialog(context, authService: widget.authService);
+    if (added && mounted) await _checkAuthorization();
+  }
+
+  String get _displayName => AuthService.displayName(widget.user.email);
+
   @override
   Widget build(BuildContext context) {
     if (_isLoading) {
@@ -262,7 +273,7 @@ class _AuthGateState extends State<AuthGate> {
 
     if (_errorMessage != null) {
       return AccessPendingPage(
-        email: widget.user.email ?? '',
+        email: _displayName,
         errorMessage: _errorMessage,
         onRecheck: _checkAuthorization,
         onLogout: () => FirebaseAuth.instance.signOut(),
@@ -275,6 +286,7 @@ class _AuthGateState extends State<AuthGate> {
         panel: _selectedPanel!,
         userPanels: _userPanels,
         fcmService: _sessionFcmService,
+        onAddDevice: _addDevice,
         onPanelChanged: (newPanel) async {
           final prefs = await SharedPreferences.getInstance();
           await _panelRepo.setSelectedPanelId(prefs, newPanel.id);
@@ -288,8 +300,9 @@ class _AuthGateState extends State<AuthGate> {
     }
 
     return AccessPendingPage(
-      email: widget.user.email ?? '',
+      email: _displayName,
       onRecheck: _checkAuthorization,
+      onAddDevice: _addDevice,
       onLogout: () => FirebaseAuth.instance.signOut(),
     );
   }

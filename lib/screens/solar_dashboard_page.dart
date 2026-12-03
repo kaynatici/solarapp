@@ -23,6 +23,7 @@ import '../main.dart' show themeNotifier;
 import '../models/panel.dart';
 import '../models/report_constants.dart';
 import '../models/solar_data.dart';
+import '../services/auth_service.dart';
 import '../services/live_series_service.dart';
 import '../services/panel_paths.dart';
 import '../services/solar_repository.dart';
@@ -40,6 +41,9 @@ import '../utils/chart_utils.dart';
 import '../utils/energy_resolver.dart';
 import '../widgets/fade_slide.dart';
 import '../widgets/pulsing_ring_icon.dart';
+import '../models/performance.dart';
+import '../services/calibration_service.dart';
+import '../widgets/performance_card.dart';
 import '../widgets/scale_button.dart';
 
 
@@ -51,6 +55,9 @@ class SolarDashboardPage extends StatefulWidget {
   final FcmService? fcmService;
   final Future<bool> Function()? internetChecker;
 
+  /// Ayarlar sekmesindeki "Cihaz Ekle" için; verilmezse seçenek gizlenir.
+  final Future<void> Function()? onAddDevice;
+
   const SolarDashboardPage({
     super.key,
     this.repository,
@@ -59,6 +66,7 @@ class SolarDashboardPage extends StatefulWidget {
     this.onPanelChanged,
     this.fcmService,
     this.internetChecker,
+    this.onAddDevice,
   });
 
   @override
@@ -1102,9 +1110,10 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
       appVersion: _appVersion,
       isOffline: isOffline,
       lastDataTimeStr: history.isEmpty ? '-' : _formatDateTime(history.last!.time),
-      userEmail: FirebaseAuth.instance.currentUser?.email,
+      userEmail: AuthService.displayName(FirebaseAuth.instance.currentUser?.email),
       userUid: FirebaseAuth.instance.currentUser?.uid,
       onLogout: _showLogoutDialog,
+      onAddDevice: widget.onAddDevice,
     );
   }
 
@@ -1488,15 +1497,44 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
 
 
   Widget _textDashboard(SolarData data) {
-    return LiveTab(
-      data: data,
-      isOffline: isOffline,
-      errorMessage: errorMessage,
-      latestEnerjiKwh: latestEnerjiKwh,
-      latestEnerjiBucket: latestEnerjiBucket,
-      history: history,
-      latitude: _panel.konumEnlem,
-      longitude: _panel.konumBoylam,
+    return Column(
+      children: [
+        LiveTab(
+          data: data,
+          isOffline: isOffline,
+          errorMessage: errorMessage,
+          latestEnerjiKwh: latestEnerjiKwh,
+          latestEnerjiBucket: latestEnerjiBucket,
+          history: history,
+          latitude: _panel.konumEnlem,
+          longitude: _panel.konumBoylam,
+        ),
+        if (!_panel.eskiYol) _performanceSection(),
+      ],
+    );
+  }
+
+  late final Stream<Map<String, dynamic>?> _panelDocStream = _repository.panelDocStream();
+  late final Stream<QuerySnapshot<Map<String, dynamic>>> _hourlyStream = _repository.getHourlyStream(limit: 24);
+
+  Widget _performanceSection() {
+    return StreamBuilder<Map<String, dynamic>?>(
+      stream: _panelDocStream,
+      builder: (context, panelSnap) => StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+        stream: _hourlyStream,
+        builder: (context, hourlySnap) {
+          if (panelSnap.hasError || hourlySnap.hasError) return const SizedBox.shrink();
+          final state = PerformanceState.from(
+            panelSnap.data,
+            hourlySnap.data?.docs.map((d) => d.data()).toList() ?? const [],
+            today: panelWallClock(DateTime.now()),
+          );
+          return PerformanceCard(
+            state: state,
+            onResetCalibration: () => CalibrationService().reset(_panel.id),
+          );
+        },
+      ),
     );
   }
 

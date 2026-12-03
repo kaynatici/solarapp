@@ -4,6 +4,7 @@ import '../../models/report_constants.dart';
 import '../../services/report_service.dart';
 import '../../widgets/big_stat_card.dart';
 import '../../widgets/fade_slide.dart';
+import '../../utils/unit_format.dart';
 import '../../widgets/scale_button.dart';
 
 String formatDateOnly(DateTime date) {
@@ -279,6 +280,7 @@ class ReportsTab extends StatelessWidget {
                       unit: 'W',
                       icon: Icons.bolt_rounded,
                       color: kPrimary,
+                      decimalPlaces: powerDisplay(totalPowerReport).decimals,
                     ),
                   ),
                 ),
@@ -288,11 +290,11 @@ class ReportsTab extends StatelessWidget {
                     delay: const Duration(milliseconds: 200),
                     child: BigStatCard(
                       label: 'TOPLAM ENERJİ',
-                      numericValue: totalEnergyReport,
-                      unit: 'kWh',
+                      numericValue: energyDisplay(totalEnergyReport).value,
+                      unit: energyDisplay(totalEnergyReport).unit,
                       icon: Icons.bolt_rounded,
                       color: kPrimary,
-                      decimalPlaces: 2,
+                      decimalPlaces: energyDisplay(totalEnergyReport).decimals,
                     ),
                   ),
                 ),
@@ -323,6 +325,7 @@ class ReportsTab extends StatelessWidget {
                     unit: 'W',
                     icon: Icons.bolt_rounded,
                     color: kPrimary,
+                    decimalPlaces: powerDisplay(totalPowerReport).decimals,
                   ),
                 ),
                 const SizedBox(height: 16),
@@ -330,11 +333,11 @@ class ReportsTab extends StatelessWidget {
                   delay: const Duration(milliseconds: 200),
                   child: BigStatCard(
                     label: 'TOPLAM ENERJİ',
-                    numericValue: totalEnergyReport,
-                    unit: 'kWh',
+                    numericValue: energyDisplay(totalEnergyReport).value,
+                    unit: energyDisplay(totalEnergyReport).unit,
                     icon: Icons.bolt_rounded,
                     color: kPrimary,
-                    decimalPlaces: 2,
+                    decimalPlaces: energyDisplay(totalEnergyReport).decimals,
                   ),
                 ),
                 const SizedBox(height: 16),

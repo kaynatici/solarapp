@@ -174,6 +174,17 @@ describe('Firestore Güvenlik Kuralları Testleri', () => {
       );
     });
 
+    it('cihazlar koleksiyonu (anahtar özetleri) istemciye tamamen kapalıdır', async () => {
+      await testEnv.withSecurityRulesDisabled(async (adminContext) => {
+        await adminContext.firestore().collection('cihazlar').doc('SOLAR-1').set({ anahtarHash: 'x', panelId: 'SOLAR-1' });
+        await adminContext.firestore().collection('kullanicilar').doc('sahip').set({ yetkili: true });
+      });
+      const db = testEnv.authenticatedContext('sahip').firestore();
+      await assertFails(db.collection('cihazlar').doc('SOLAR-1').get());
+      await assertFails(db.collection('cihazlar').doc('SOLAR-2').set({ anahtarHash: 'y' }));
+      await assertFails(testEnv.unauthenticatedContext().firestore().collection('cihazlar').doc('SOLAR-1').get());
+    });
+
     it('Günlük özetleri yalnızca panel üyeleri okuyabilir, kimse yazamaz', async () => {
       await testEnv.withSecurityRulesDisabled(async (adminContext) => {
         const adminDb = adminContext.firestore();

@@ -63,3 +63,6 @@ extracted_database*.json
 
 # Editor-specific settings (contain local paths)
 .vscode/
+
+# ESP32 gizli ayarları
+esp32/**/config.h

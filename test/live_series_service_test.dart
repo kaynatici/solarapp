@@ -14,6 +14,9 @@ class FakeSolarRepository implements SolarRepository {
   @override
   bool dbUsesSecondsTimestamp = false;
 
+  @override
+  Stream<Map<String, dynamic>?> panelDocStream() => Stream.value(null);
+
   FakeSolarRepository({bool intTimestamp = true, bool secondsTimestamp = false}) {
     dbUsesIntTimestamp = intTimestamp;
     dbUsesSecondsTimestamp = secondsTimestamp;

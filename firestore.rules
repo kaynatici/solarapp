@@ -49,6 +49,12 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // cihazlar koleksiyonu: cihaz anahtarı ve eşleştirme kodu özetleri.
+    // Yalnızca Cloud Functions (Admin SDK) erişir; istemciye tamamen kapalı.
+    match /cihazlar/{cihazId} {
+      allow read, write: if false;
+    }
+
     // paneller koleksiyonu (Çoklu panel desteği)
     // - Read: Yalnızca üye olan kullanıcılar okuyabilir (resource.data.uyeUidler üzerinden kontrol edilir;
     //   böylece where('uyeUidler', 'array-contains', uid) LİSTE sorgusu güvenlik kuralları tarafından doğrulanır).

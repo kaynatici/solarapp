@@ -112,11 +112,11 @@ void main() {
       final result = await ReportService.fetchReportSummary(
         range: range,
         now: now,
-        loadSummaries: (_, __) async => {
+        loadSummaries: (_, _) async => {
           for (var d = 1; d <= 6; d++)
             '2025-01-0$d': {'blokGucToplami': 60.0, 'blokSayisi': 1, 'kayitSayisi': 1},
         },
-        loadRaw: (_, __) async => fail('Ham veri okunmamalı'),
+        loadRaw: (_, _) async => fail('Ham veri okunmamalı'),
       );
       expect(result.rawDays, 0);
       expect(result.totals.blockCount, 6);
@@ -127,7 +127,7 @@ void main() {
       final result = await ReportService.fetchReportSummary(
         range: range,
         now: now,
-        loadSummaries: (_, __) async => throw Exception('permission-denied'),
+        loadSummaries: (_, _) async => throw Exception('permission-denied'),
         loadRaw: (start, end) async {
           rawCallCount++;
           expect(start, trt(2025, 1, 1));
@@ -145,8 +145,8 @@ void main() {
       final result = await ReportService.fetchReportSummary(
         range: future,
         now: now,
-        loadSummaries: (_, __) async => fail('okunmamalı'),
-        loadRaw: (_, __) async => fail('okunmamalı'),
+        loadSummaries: (_, _) async => fail('okunmamalı'),
+        loadRaw: (_, _) async => fail('okunmamalı'),
       );
       expect(result.totals.hasData, isFalse);
     });

@@ -26,9 +26,10 @@ void main() {
       ),
     );
 
-    expect(find.text('Erişim Onayı Bekleniyor'), findsOneWidget);
+    expect(find.text('Bağlı Cihaz Yok'), findsOneWidget);
     expect(find.text('test@example.com'), findsOneWidget);
-    expect(find.text('Hesabınız henüz onaylanmadı. Yönetici onayı bekleniyor.'), findsOneWidget);
+    expect(find.textContaining('Cihaz ID ve eşleştirme kodunuzla'), findsOneWidget);
+    expect(find.text('Cihaz Ekle'), findsNothing, reason: 'callback verilmezse buton gösterilmez');
     expect(find.text('Tekrar Kontrol Et'), findsOneWidget);
     expect(find.text('Çıkış Yap'), findsOneWidget);
 

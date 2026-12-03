@@ -20,7 +20,7 @@ void main() {
         ReportController(
           clock: () => now,
           birimFiyat: 2.0,
-          loadSummaries: (_, __) async => summaries,
+          loadSummaries: (_, _) async => summaries,
           rawLoaderFactory: ({required int maxRecords}) {
             maxRecordsSeen?.add(maxRecords);
             return (start, end) async => ReportFetchResult(
@@ -194,7 +194,7 @@ void main() {
       expect(c.intervalData, hasLength(kDailyBlocksCount));
       expect(c.intervalData.whereType<Object>(), hasLength(1));
 
-      final restored = HistoryController(panelId: 'p1', loadDay: (_, __) async => [], initialDate: day)
+      final restored = HistoryController(panelId: 'p1', loadDay: (_, _) async => [], initialDate: day)
         ..restoreFromCache(prefs);
       expect(restored.intervalData.whereType<Object>(), hasLength(1));
     });
@@ -202,7 +202,7 @@ void main() {
     test('Index hatası anlaşılır mesaja çevrilir', () async {
       final c = HistoryController(
         panelId: 'p1',
-        loadDay: (_, __) async => throw Exception('FAILED_PRECONDITION: index'),
+        loadDay: (_, _) async => throw Exception('FAILED_PRECONDITION: index'),
       );
       await c.load(DateTime(2025, 3, 4));
       expect(c.errorMessage, contains('index'));
