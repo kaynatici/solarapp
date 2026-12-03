@@ -155,7 +155,10 @@ class _LiveChartCardState extends State<LiveChartCard> with SingleTickerProvider
       }
     }
     if (lo >= all.length) return const [];
-    return all.sublist(lo > 0 ? lo - 1 : 0);
+    // Zaman ekseninde çizgi pencere kenarından başlasın diye bir önceki nokta da alınır;
+    // ilişki (X-Y) grafiğinde ise pencere dışındaki nokta yanıltıcı olur.
+    final bool isTimeX = widget.config.xParameter == 'Zaman';
+    return all.sublist(isTimeX && lo > 0 ? lo - 1 : lo);
   }
 
   void _selectWindow(String w) {
@@ -702,15 +705,21 @@ class _LiveChartCardState extends State<LiveChartCard> with SingleTickerProvider
         minX -= 1;
         maxX += 1;
       }
+      final dataMinX = minX;
       final margin = (maxX - minX) * 0.05;
       minX -= margin;
       maxX += margin;
-      xInterval = (maxX - minX) > 5 ? (maxX - minX) / 5 : 1.0;
+      if (dataMinX >= 0 && minX < 0) minX = 0;
+      // Y ekseni gibi X uçları da yuvarlak adımlara oturtulur
+      xInterval = ChartUtils.niceStep(maxX - minX);
+      minX = (minX / xInterval).floorToDouble() * xInterval;
+      maxX = (maxX / xInterval).ceilToDouble() * xInterval;
     }
 
     // Spotlar ve Kesinti (Gap) Tespiti
     final List<FlSpot> y1Spots = [];
     final List<FlSpot> y2Spots = [];
+    FlSpot? lastY1Spot, lastY2Spot;
     DateTime? prevTime;
 
     for (int i = 0; i < dataList.length; i++) {
@@ -743,9 +752,11 @@ class _LiveChartCardState extends State<LiveChartCard> with SingleTickerProvider
         prevTime = d.time;
       } else {
         final double xVal = ChartUtils.getValue(d, widget.config.xParameter);
-        y1Spots.add(FlSpot(xVal, y1Val));
+        lastY1Spot = FlSpot(xVal, y1Val);
+        y1Spots.add(lastY1Spot);
         if (hasY2 && y2Val != null) {
-          y2Spots.add(FlSpot(xVal, y2Val));
+          lastY2Spot = FlSpot(xVal, y2Val);
+          y2Spots.add(lastY2Spot);
         }
       }
     }
@@ -771,6 +782,23 @@ class _LiveChartCardState extends State<LiveChartCard> with SingleTickerProvider
             strokeWidth: 4,
             strokeColor: color.withValues(alpha: 0.25),
           ),
+        );
+    // X zaman değilse (ör. Işınım-Güç) noktaları X'e göre çizgiyle birleştirmek
+    // anlamsız zikzaklar üretir; ilişki grafiği nokta bulutu olarak çizilir.
+    final bool scatter = !isTimeX;
+    FlDotData scatterDots(Color color, FlSpot? latest) => FlDotData(
+          show: true,
+          getDotPainter: (spot, percent, bar, index) {
+            final bool isLatest = latest != null && spot.x == latest.x && spot.y == latest.y;
+            return isLatest
+                ? FlDotCirclePainter(
+                    radius: 5,
+                    color: color,
+                    strokeWidth: 4,
+                    strokeColor: color.withValues(alpha: 0.25),
+                  )
+                : FlDotCirclePainter(radius: 3, color: color.withValues(alpha: 0.45), strokeWidth: 0);
+          },
         );
     BarAreaData area(Color color) => BarAreaData(
           show: true,
@@ -895,7 +923,7 @@ class _LiveChartCardState extends State<LiveChartCard> with SingleTickerProvider
               return Padding(
                 padding: const EdgeInsets.only(top: 6.0),
                 child: Text(
-                  ChartUtils.formatValue(value),
+                  value.toStringAsFixed(ChartUtils.decimalsForStep(xInterval)),
                   style: TextStyle(fontSize: 10, color: axisTextColor),
                 ),
               );
@@ -918,11 +946,11 @@ class _LiveChartCardState extends State<LiveChartCard> with SingleTickerProvider
           isCurved: isTimeX,
           curveSmoothness: 0.2,
           preventCurveOverShooting: true,
-          color: widget.config.y1Color,
-          barWidth: 2.4,
+          color: scatter ? Colors.transparent : widget.config.y1Color,
+          barWidth: scatter ? 0 : 2.4,
           isStrokeCapRound: true,
-          dotData: lastDot(widget.config.y1Color),
-          belowBarData: area(widget.config.y1Color),
+          dotData: scatter ? scatterDots(widget.config.y1Color, lastY1Spot) : lastDot(widget.config.y1Color),
+          belowBarData: scatter ? BarAreaData(show: false) : area(widget.config.y1Color),
         ),
         if (hasY2)
           LineChartBarData(
@@ -930,11 +958,11 @@ class _LiveChartCardState extends State<LiveChartCard> with SingleTickerProvider
             isCurved: isTimeX,
             curveSmoothness: 0.2,
             preventCurveOverShooting: true,
-            color: widget.config.y2Color ?? Colors.blue,
-            barWidth: 2.4,
+            color: scatter ? Colors.transparent : widget.config.y2Color ?? Colors.blue,
+            barWidth: scatter ? 0 : 2.4,
             isStrokeCapRound: true,
-            dotData: lastDot(widget.config.y2Color ?? Colors.blue),
-            belowBarData: area(widget.config.y2Color ?? Colors.blue),
+            dotData: scatter ? scatterDots(widget.config.y2Color ?? Colors.blue, lastY2Spot) : lastDot(widget.config.y2Color ?? Colors.blue),
+            belowBarData: scatter ? BarAreaData(show: false) : area(widget.config.y2Color ?? Colors.blue),
           ),
       ],
     );

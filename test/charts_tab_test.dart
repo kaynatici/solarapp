@@ -138,8 +138,8 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300)); // bottom sheet açılış animasyonu
 
-      expect(find.text('Grafik Parametreleri'), findsOneWidget);
-      expect(find.text('Kaydet ve Kapat'), findsOneWidget);
+      expect(find.text('Grafik Ayarları'), findsOneWidget);
+      expect(find.text('Tamam'), findsOneWidget);
     });
 
     // Senaryo 6: Sheet'te eksen/renk değişince onConfigChanged doğru değerle çağrılıyor
@@ -165,17 +165,28 @@ void main() {
       );
       await tester.pump();
 
-      // DropdownMenuItem içinden Y1 Parametresini 'Gerilim' yap
-      await tester.tap(find.text('Güç'));
+      // İkinci ölçüm çipe dokununca eklenir, rengi birincisinden farklı olur
+      await tester.tap(find.text('Gerilim · V'));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 200));
-
-      await tester.tap(find.text('Gerilim').last);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 200));
-
       expect(updated, isNotNull);
+      expect(updated!.y2Parameter, 'Gerilim');
+      expect(updated!.y2Color, isNot(updated!.y1Color));
+
+      // Birinci ölçüm kaldırılınca ikincisi onun yerine geçer
+      await tester.tap(find.text('Güç · W'));
+      await tester.pump();
       expect(updated!.y1Parameter, 'Gerilim');
+      expect(updated!.y2Parameter, isNull);
+
+      // Son kalan ölçüm kaldırılamaz
+      await tester.tap(find.text('Gerilim · V'));
+      await tester.pump();
+      expect(updated!.y1Parameter, 'Gerilim');
+
+      // Renk noktası
+      await tester.tap(find.byTooltip('Gerilim: Mor'));
+      await tester.pump();
+      expect(updated!.y1Color, Colors.purple);
     });
 
     // Senaryo 7: Normalize anahtarı onConfigChanged tetikler
@@ -185,7 +196,7 @@ void main() {
       addTearDown(() => tester.view.resetPhysicalSize());
 
       ChartConfig? updated;
-      final config = ChartConfig(xParameter: 'Zaman', y1Parameter: 'Güç', isNormalized: false);
+      final config = ChartConfig(xParameter: 'Zaman', y1Parameter: 'Güç', y2Parameter: 'Işınım', isNormalized: false);
 
       await tester.pumpWidget(
         MaterialApp(
@@ -201,6 +212,8 @@ void main() {
       );
       await tester.pump();
 
+      await tester.tap(find.text('Gelişmiş'));
+      await tester.pumpAndSettle();
       final normSwitch = find.byType(Switch);
       expect(normSwitch, findsOneWidget);
 
@@ -209,6 +222,43 @@ void main() {
 
       expect(updated, isNotNull);
       expect(updated!.isNormalized, isTrue);
+    });
+  
+    testWidgets('Grafik türü ve hazır kalıplar ayarı doğru değiştirir', (tester) async {
+      tester.view.physicalSize = const Size(1000, 2500);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      ChartConfig? updated;
+      final config = ChartConfig(xParameter: 'Zaman', y1Parameter: 'Güç', y2Parameter: 'Işınım');
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: ChartSettingsSheet(config: config, onConfigChanged: (cfg) => updated = cfg),
+          ),
+        ),
+      ));
+      await tester.pump();
+
+      // Zaman grafiğinde X seçimi yok
+      expect(find.text('Yatay eksen (X)'), findsNothing);
+
+      await tester.tap(find.text('İlişki'));
+      await tester.pumpAndSettle();
+      expect(updated!.xParameter, isNot('Zaman'));
+      expect(updated!.y2Parameter, isNull);
+      expect(find.text('Yatay eksen (X)'), findsOneWidget);
+
+      await tester.tap(find.text('Gerilim + Akım'));
+      await tester.pumpAndSettle();
+      expect(updated!.xParameter, 'Zaman');
+      expect(updated!.y1Parameter, 'Gerilim');
+      expect(updated!.y2Parameter, 'Akım');
+
+      await tester.tap(find.text('Güç – Işınım ilişkisi'));
+      await tester.pumpAndSettle();
+      expect(updated!.xParameter, 'Işınım');
+      expect(updated!.y1Parameter, 'Güç');
     });
   });
 }
