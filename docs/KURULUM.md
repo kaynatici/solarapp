@@ -163,8 +163,26 @@ Kurallar reddederse HTTP 403 döner: değerlerden biri aralık dışında veya p
 - **Uygulama kapalıyken push bildirimi** gönderilemez (sunucu kodu gerektirir). Uyarılar
   (verim düşük, veri gecikmesi) uygulama açıldığında gösterilir.
 - Saatlik/günlük özetleri ve kalibrasyonu uygulama hesaplayıp kaydeder; bu yüzden
-  uygulama birkaç günde bir açılmalıdır (en fazla 48 saat geriye özet çıkarılır,
+  uygulama haftada en az bir kez açılmalıdır (en fazla 7 gün geriye özet çıkarılır;
   raporlar her durumda ham veriden doğru hesaplanır).
+
+## Donanım olmadan deneme
+
+`tools/test_cihazi.ps1`, ESP32 ile aynı protokolle `TEST-0001` adlı sahte bir cihaz
+oluşturur ve son 4 günün **örnek** (gerçek olmayan) ölçümlerini yazar:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\test_cihazi.ps1
+```
+
+Ardından uygulamada Cihaz ID `TEST-0001`, eşleştirme kodu `Test-Kodu-2468` ile kayıt
+olun. Verim uyarısını görmek için `-Kirli` ekleyin. Proje ID ve API anahtarı
+`lib/firebase_options.dart`'tan okunur; API anahtarı reddedilirse konsoldaki Web API
+anahtarını `-ApiKey AIza...` ile verin.
+
+Gerçek cihaza geçince test verisini silin: Firestore'da `paneller/TEST-0001` (alt
+koleksiyonlarıyla) ve `cihazlar/TEST-0001`, Authentication'da
+`cihaz-test-0001@solarapp.local` kullanıcısı.
 - Ücretsiz kota: günde 50.000 okuma, 20.000 yazma. Varsayılan 10 dakikalık ölçümle tek
   cihaz günde ~300 yazma yapar (1 dakikalıkta ~2.900).
 

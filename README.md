@@ -102,7 +102,7 @@ rapor ikinci kez yalnızca birkaç belge okur. Sonuç tamamen ham veriyle yapıl
 ### Beklenen üretim ve verim
 
 Uygulama tamamlanmış saatleri ham ölçümlerden `paneller/{id}/saatlik/{YYYY-MM-DDTHH}`
-belgelerine özetler (`ortGuc`, `ortIsinim`, `ortPanelSic`, `enerji_kwh`; en fazla 48 saat
+belgelerine özetler (`ortGuc`, `ortIsinim`, `ortPanelSic`, `enerji_kwh`; en fazla 7 gün
 geriye) ve beklenen güçle karşılaştırır (`lib/models/expected_production.dart`):
 
 ```
