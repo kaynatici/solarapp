@@ -10,7 +10,7 @@ assert.ok(process.env.FIREBASE_AUTH_EMULATOR_HOST, "Bu test Auth emülatörü ge
 process.env.GCLOUD_PROJECT = process.env.GCLOUD_PROJECT || "demo-solar";
 
 const fns = require("../index.js");
-const {getFirestore} = require("firebase-admin/firestore");
+const {getFirestore, Timestamp} = require("firebase-admin/firestore");
 const {getAuth} = require("firebase-admin/auth");
 const db = getFirestore();
 
@@ -137,4 +137,61 @@ test("veriKesintisiKontrol sessiz kalan panel için bir kez uyarı üretir", asy
   assert.equal(p1.docs[0].get("kategori"), "baglanti");
   assert.match(p1.docs[0].get("mesaj"), /Bahçe/);
   assert.equal((await db.collection("paneller/P2/bildirimler").get()).size, 0);
+});
+
+test("saatlikOzetle önceki saati özetler, panel kalibre olur, düşük verimde uyarır", async () => {
+  await clear();
+  const SAAT = 3600e3;
+  const simdi = Date.now();
+  const oncekiSaat = Math.floor(simdi / SAAT) * SAAT - SAAT;
+  const panelRef = db.doc("paneller/P3");
+  await panelRef.set({ad: "Test", uyeUidler: ["u1"], sonOlcumMs: simdi, kapasiteW: 1.8});
+
+  // Kalibrasyon için geçmiş saatler: güç = 1,5 × G/1000
+  const batch = db.batch();
+  for (let i = 2; i < 30; i++) {
+    const g = 250 + i * 20;
+    batch.set(panelRef.collection("saatlik").doc(`gecmis-${i}`), {
+      kayit: 6, ortIsinim: g, ortPanelSic: 25, ortGuc: 1.5 * g / 1000,
+      zaman_damgasi: Timestamp.fromMillis(oncekiSaat - i * SAAT),
+    });
+  }
+  // Önceki saatin ham ölçümleri
+  for (let m = 0; m < 6; m++) {
+    batch.set(panelRef.collection("dakikalik").doc(), {
+      guc: 0.6, isinim: 800, panel_sicaklik: 25, zaman_damgasi: Timestamp.fromMillis(oncekiSaat + m * 600e3),
+    });
+  }
+  await batch.commit();
+
+  await fns.saatlikOzetle.run({});
+  const panel = (await panelRef.get()).data();
+  assert.ok(Math.abs(panel.kalibrasyon.a - 1.5) < 1e-6, JSON.stringify(panel.kalibrasyon));
+  const ozetler = await panelRef.collection("saatlik").where("zaman_damgasi", "==", Timestamp.fromMillis(oncekiSaat)).get();
+  assert.equal(ozetler.size, 1);
+  const o = ozetler.docs[0].data();
+  assert.equal(o.kayit, 6);
+  assert.ok(Math.abs(o.enerji_kwh - 0.0006) < 1e-12);
+  // İlk çalıştırmada kalibrasyon henüz yoktu, beklenen hesaplanamadı
+  assert.equal(o.beklenenGuc, null);
+
+  // Kalibrasyondan sonra: 3 saat boyunca beklenenin yarısı -> uyarı
+  for (let i = 0; i < 3; i++) {
+    await panelRef.collection("saatlik").doc(`dusuk-${i}`).set({
+      kayit: 6, ortIsinim: 800, ortGuc: 0.6, oran: 0.5, zaman_damgasi: Timestamp.fromMillis(simdi + (i + 1) * 1000),
+    });
+  }
+  await fns.saatlikOzetle.run({});
+  const bildirimler = await panelRef.collection("bildirimler").get();
+  assert.deepEqual(bildirimler.docs.map((d) => d.get("kategori")), ["toz_pisleme"]);
+  const tekrar = (await panelRef.collection("saatlik").where("zaman_damgasi", "==", Timestamp.fromMillis(oncekiSaat)).get()).docs[0].data();
+  assert.ok(Math.abs(tekrar.beklenenGuc - 1.2) < 1e-6);
+  assert.ok(Math.abs(tekrar.oran - 0.5) < 1e-6);
+
+  // Sıfırlama: üye olmayan yapamaz, üye yapınca kalibrasyon silinir
+  assert.equal(await hataKodu(fns.kalibrasyonuSifirla.run({data: {panelId: "P3"}, auth: {uid: "yabanci"}})), "permission-denied");
+  await fns.kalibrasyonuSifirla.run({data: {panelId: "P3"}, auth: {uid: "u1"}});
+  const sifir = (await panelRef.get()).data();
+  assert.equal(sifir.kalibrasyon, undefined);
+  assert.equal(sifir.kalibrasyonIlerleme.uygunSaat, 0);
 });

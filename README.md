@@ -110,6 +110,26 @@ Uygulama raporları önce bu özetlerden, özeti olmayan günleri (bugün, henü
 doldurulmamış geçmiş) ham ölçümlerden hesaplar; sonuç tamamen ham veriyle yapılan
 hesapla aynıdır. Yıllık rapor ~52.000 yerine en fazla ~366 belge okur.
 
+### Beklenen üretim ve verim
+
+`saatlikOzetle` her saat başından 5 dk sonra bir önceki saati `paneller/{id}/saatlik/{YYYY-MM-DD_HH}`
+belgesine özetler (`ortGuc`, `ortIsinim`, `ortPanelSic`, `enerji_kwh`) ve beklenen güçle karşılaştırır:
+
+```
+G_etkin   = ışınım × (1 − 0,004 · (panel sıcaklığı − 25))
+beklenen  = a · (G_etkin / 1000) ^ b
+```
+
+`a` ve `b` donanımdan bağımsız olarak panelin ilk ≥ 20 güneşli saatinden (son 14 gün, ışınım ≥ 150 W/m²)
+log-log regresyonla **bir kez** öğrenilir ve sabit kalır; böylece yavaş gelişen kirlenme gizlenmez.
+`b` sensör birimi/yeri ve yük tipinden (ör. sabit direnç) kaynaklanan doğrusal olmayan ilişkiyi karşılar.
+Art arda 3 güneşli saat boyunca oran %70'in altında kalırsa "Verim düşük" (`toz_pisleme`) bildirimi
+gider. Panel temizlendikten veya donanım değiştikten sonra uygulamadaki verim kartından
+(`kalibrasyonuSifirla`) kalibrasyon yeniden başlatılır.
+
+Makine öğrenimi karşılaştırması `kaynatici/solar_ml` reposundadır (Aşama C1): ESP32 girdileriyle
+eğitilen LightGBM, basit fiziksel modelden anlamlı biçimde iyi olmadığı için uygulamada fiziksel model kullanılır.
+
 ### Saat dilimi
 
 Gün doğumu/batımı ve "veri gecikti / gece modu" kararları panel sahasının yerel saatine

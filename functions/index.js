@@ -17,6 +17,7 @@ const {
 } = require("./bildirim");
 const ozet = require("./ozet");
 const cihaz = require("./cihaz");
+const beklenen = require("./beklenen");
 
 // Bölge Firestore veritabanıyla aynı olmalı (kurulumda europe-west1 seçilir).
 // Konteyner limitleri maliyet kontrolü için belirlendi.
@@ -471,3 +472,108 @@ exports.cihazEkle = onCall(async (request) => {
   await batch.commit();
   return {panelId};
 });
+
+// ---------------------------------------------------------------------------
+// Saatlik özet ve beklenen üretim
+// ---------------------------------------------------------------------------
+
+const SAAT_MS = 3600 * 1000;
+
+/** Saha saatine (UTC+3) göre "YYYY-MM-DD_HH" saat anahtarı. */
+function saatAnahtari(baslangicMs) {
+  return new Date(baslangicMs + 3 * SAAT_MS).toISOString().slice(0, 13).replace("T", "_");
+}
+
+/**
+ * Bir panelin [baslangicMs, baslangicMs+1sa) saatini özetler, beklenen güçle
+ * karşılaştırır, gerekirse kalibre eder ve verim uyarısı üretir.
+ * @param {FirebaseFirestore.DocumentSnapshot} panelDoc
+ * @param {number} baslangicMs
+ * @param {number} nowMs
+ */
+async function paneliSaatlikOzetle(panelDoc, baslangicMs, nowMs) {
+  const panelRef = panelDoc.ref;
+  const panel = panelDoc.data();
+  const olcumler = await panelRef.collection("dakikalik")
+      .where("zaman_damgasi", ">=", Timestamp.fromMillis(baslangicMs))
+      .where("zaman_damgasi", "<", Timestamp.fromMillis(baslangicMs + SAAT_MS))
+      .get();
+  if (olcumler.empty) return;
+
+  const o = beklenen.saatlikOzet(olcumler.docs.map((d) => d.data()));
+  const bekW = beklenen.beklenenGuc(o, panel.kalibrasyon);
+  const oran = bekW !== null && bekW > 0 && o.ortGuc !== null ? o.ortGuc / bekW : null;
+  await panelRef.collection("saatlik").doc(saatAnahtari(baslangicMs)).set({
+    ...o,
+    enerji_kwh: o.enerjiKwh,
+    beklenenGuc: bekW,
+    oran,
+    zaman_damgasi: Timestamp.fromMillis(baslangicMs),
+  });
+
+  const son = await panelRef.collection("saatlik")
+      .orderBy("zaman_damgasi", "desc")
+      .limit(beklenen.KALIBRASYON.gunPenceresi * 24)
+      .get();
+  const saatler = son.docs.map((d) => d.data());
+
+  const guncelle = {};
+  if (!panel.kalibrasyon) {
+    // Sıfırlamadan önceki (ör. kirli paneldeki) saatler kalibrasyona girmez
+    const baslangic = panel.kalibrasyonBaslangicMs || 0;
+    const kalSaatler = saatler.filter((s) => s.zaman_damgasi.toMillis() >= baslangic);
+    const k = beklenen.kalibrasyonHesapla(kalSaatler);
+    if (k) {
+      guncelle.kalibrasyon = {...k, tarih: Timestamp.fromMillis(nowMs)};
+      logger.info("Panel kalibre edildi", {panelId: panelDoc.id, ...k});
+    } else {
+      guncelle.kalibrasyonIlerleme = {
+        uygunSaat: beklenen.uygunSaatSayisi(kalSaatler),
+        gerekli: beklenen.KALIBRASYON.minSaat,
+      };
+    }
+  }
+
+  const batch = db.batch();
+  const uyari = beklenen.verimUyarisi(saatler, panel, nowMs);
+  if (uyari) uyarilariYaz(batch, panelDoc.id, [uyari], nowMs);
+  if (Object.keys(guncelle).length) batch.update(panelRef, guncelle);
+  await batch.commit();
+}
+
+/** Her saat başından 5 dk sonra, bir önceki saati özetler. */
+exports.saatlikOzetle = onSchedule(
+    {schedule: "5 * * * *", timeZone: "Europe/Istanbul", timeoutSeconds: 300},
+    async () => {
+      const nowMs = Date.now();
+      const baslangicMs = Math.floor(nowMs / SAAT_MS) * SAAT_MS - SAAT_MS;
+      // Yalnızca son iki saatte veri göndermiş paneller
+      const paneller = await db.collection("paneller").where("sonOlcumMs", ">=", baslangicMs - SAAT_MS).get();
+      for (const p of paneller.docs) {
+        try {
+          await paneliSaatlikOzetle(p, baslangicMs, nowMs);
+        } catch (e) {
+          logger.error("Saatlik özet hatası", {panelId: p.id, error: e.message});
+        }
+      }
+    },
+);
+
+/** Panel temizlendikten veya donanım değiştikten sonra kalibrasyonu baştan başlatır. */
+exports.kalibrasyonuSifirla = onCall(async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Önce giriş yapın.");
+  const panelId = request.data && request.data.panelId;
+  if (typeof panelId !== "string" || !panelId) throw new HttpsError("invalid-argument", "panelId gerekli.");
+  const ref = db.doc(`paneller/${panelId}`);
+  const snap = await ref.get();
+  if (!snap.exists || !(snap.get("uyeUidler") || []).includes(request.auth.uid)) {
+    throw new HttpsError("permission-denied", "Bu panele erişiminiz yok.");
+  }
+  await ref.update({
+    kalibrasyon: FieldValue.delete(),
+    kalibrasyonIlerleme: {uygunSaat: 0, gerekli: beklenen.KALIBRASYON.minSaat},
+    kalibrasyonBaslangicMs: Date.now(),
+  });
+  return {ok: true};
+});
+

@@ -72,6 +72,12 @@ class SolarRepository {
     return Timestamp.fromDate(dt);
   }
 
+  /// Panel belgesinin canlı akışı (kalibrasyon durumu için). Eski yapıda panel belgesi yoktur.
+  Stream<Map<String, dynamic>?> panelDocStream() {
+    if (paths.panel.eskiYol) return Stream.value(null);
+    return _firestore.doc('paneller/${paths.panel.id}').snapshots().map((d) => d.data());
+  }
+
   Stream<QuerySnapshot<Map<String, dynamic>>> getHourlyStream({int limit = 24}) {
     return paths
         .saatlikRef(_firestore)
