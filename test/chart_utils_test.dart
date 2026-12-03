@@ -239,4 +239,24 @@ void mainEksen() {
       expect(ChartUtils.relativeTime(now.subtract(const Duration(hours: 3)), now), '3 sa önce');
     });
   });
+
+  group('İkinci eksen', () {
+    test('niceCeil 1/2/5 katlarına yukarı yuvarlar', () {
+      expect(ChartUtils.niceCeil(0.7), 1);
+      expect(ChartUtils.niceCeil(1.2), 2);
+      expect(ChartUtils.niceCeil(3), 5);
+      expect(ChartUtils.niceCeil(51), 100);
+      expect(ChartUtils.niceCeil(0), 1);
+    });
+
+    test('secondaryAxis aralığı aynı çizgi sayısıyla kapsar', () {
+      for (final c in [(0.0, 750.0, 4), (120.0, 760.0, 5), (0.1, 1.6, 3), (-5.0, 12.0, 4), (300.0, 300.0, 4)]) {
+        final ax = ChartUtils.secondaryAxis(c.$1, c.$2, c.$3);
+        expect(ax.step, greaterThan(0));
+        expect(ax.min, lessThanOrEqualTo(c.$1));
+        expect(ax.min + c.$3 * ax.step, greaterThanOrEqualTo(c.$2));
+        if (c.$1 >= 0) expect(ax.min, greaterThanOrEqualTo(0));
+      }
+    });
+  });
 }

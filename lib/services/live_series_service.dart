@@ -15,7 +15,8 @@ class SolarSeriesBuffer {
   final List<SolarData> _items = [];
   final Set<int> _timestampSet = {};
 
-  SolarSeriesBuffer({this.maxCapacity = 2500});
+  /// 24 saatlik pencere 10 saniyelik ölçümlerde bile (8.640 nokta) sığar.
+  SolarSeriesBuffer({this.maxCapacity = 10000});
 
   List<SolarData> get items => List.unmodifiable(_items);
   int get length => _items.length;
@@ -231,14 +232,21 @@ class LiveSeriesService extends ChangeNotifier {
     _startLiveSubscription();
   }
 
-  /// Yalnızca yeni eklenen belgeleri docChanges üzerinden yakalayan tek snapshot dinleyicisi.
+  /// Canlı dinleyicinin sonucu bu kadar belgeyi aşınca son veriden yeniden başlatılır.
+  static const int kLiveReanchorThreshold = 500;
+
+  /// Son bilinen ölçümden sonraki TÜM belgeleri dinler. (Eskiden yalnızca en son
+  /// belge dinleniyordu; cihaz tek seferde birden fazla ölçüm yüklediğinde
+  /// sonuncusu dışındakiler grafiğe gelmiyordu.)
   void _startLiveSubscription() {
     _liveSubscription?.cancel();
+    // Hiç veri yoksa tampon süresinin başından dinle: cihazın geç yüklediği eski ölçümler de gelsin.
+    final anchor = _lastDataTime ?? _now().subtract(_bufferRetention);
     try {
       _liveSubscription = paths
           .dakikalikRef(_firestore)
-          .orderBy('zaman_damgasi', descending: true)
-          .limit(1)
+          .where('zaman_damgasi', isGreaterThan: _repository.getZdQueryValue(anchor))
+          .orderBy('zaman_damgasi')
           .snapshots()
           .listen(
         (snapshot) {
@@ -258,7 +266,9 @@ class LiveSeriesService extends ChangeNotifier {
                   debugPrint('LiveSeriesService: Gelecek tarihli canlı kayıt (skew > ${kFutureSkewTolerance.inHours}sa) atlandı: ${solarData.time}');
                 } else {
                   _buffer.add(solarData);
-                  _lastDataTime = solarData.time;
+                  if (_lastDataTime == null || solarData.time.isAfter(_lastDataTime!)) {
+                    _lastDataTime = solarData.time;
+                  }
                   hasNew = true;
                 }
               }
@@ -269,6 +279,11 @@ class LiveSeriesService extends ChangeNotifier {
             _buffer.pruneOlderThan(_now().subtract(_bufferRetention));
             _errorMessage = null;
             notifyListeners();
+          }
+
+          // Sorgu sonucu sınırsız büyümesin: belirli bir boyuttan sonra son veriden yeniden dinle.
+          if (snapshot.size > kLiveReanchorThreshold && _lastDataTime != null) {
+            scheduleMicrotask(_startLiveSubscription);
           }
         },
         onError: (err) {
