@@ -2,11 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../../models/solar_data.dart';
 import '../../utils/chart_utils.dart';
 import '../../utils/unit_format.dart';
 import '../animated_counter.dart';
-import 'sparkline.dart';
 
 const Color kLivePrimary = Color(0xFF00897B);
 
@@ -260,25 +258,25 @@ Widget _label(BuildContext context, String text) => Text(
   ),
 );
 
-/// Şu anki güç, değişimi ve son 1 saatin eğrisi.
+/// Şu anki güç, 10 dakikalık değişimi ve bugünün en yüksek gücü.
 class PowerHeroCard extends StatelessWidget {
   final double watts;
   final double? deltaWatts;
-  final List<SolarData> lastHour;
-  final Duration expectedInterval;
+  final double? peakWatts;
+  final DateTime? peakTime;
 
-  const PowerHeroCard({
-    super.key,
-    required this.watts,
-    required this.deltaWatts,
-    required this.lastHour,
-    this.expectedInterval = const Duration(minutes: 10),
-  });
+  const PowerHeroCard({super.key, required this.watts, required this.deltaWatts, this.peakWatts, this.peakTime});
 
   @override
   Widget build(BuildContext context) {
     final q = livePowerDisplay(watts);
-    final dq = deltaWatts == null ? null : (q.unit == 'kW' ? deltaWatts! / 1000 : deltaWatts!);
+    String deltaText = '—';
+    if (deltaWatts != null) {
+      final dq = livePowerDisplay(deltaWatts!);
+      final rounded = double.parse(dq.value.toStringAsFixed(dq.decimals));
+      deltaText = '${rounded > 0 ? '+' : ''}${rounded.toStringAsFixed(dq.decimals)} ${dq.unit}';
+    }
+    final peak = peakWatts == null ? null : livePowerDisplay(peakWatts!);
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: liveCardDecoration(context),
@@ -313,32 +311,24 @@ class PowerHeroCard extends StatelessWidget {
                   ),
                 ),
               ),
-              const Spacer(),
-              Padding(
-                padding: const EdgeInsets.only(bottom: 4),
-                child: DeltaLabel(delta: dq, decimals: q.decimals, unit: q.unit, colored: true),
+            ],
+          ),
+          const SizedBox(height: 18),
+          Row(
+            children: [
+              Expanded(
+                child: _SubStat(label: '10 dk değişim', value: deltaText),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: _SubStat(
+                  label: 'Bugün en yüksek',
+                  value: peak?.toString() ?? '—',
+                  suffix: peakTime == null ? null : ChartUtils.formatTimeOnly(peakTime!),
+                ),
               ),
             ],
           ),
-          const SizedBox(height: 14),
-          Row(
-            children: [Text('Son 1 saat', style: TextStyle(fontSize: 11.5, color: _muted.withValues(alpha: 0.9)))],
-          ),
-          const SizedBox(height: 6),
-          lastHour.length < 2
-              ? SizedBox(
-                  height: 70,
-                  child: Center(
-                    child: Text('Son 1 saatte ölçüm yok', style: TextStyle(fontSize: 12, color: _muted)),
-                  ),
-                )
-              : Sparkline(
-                  data: lastHour,
-                  parameter: 'Güç',
-                  color: kLivePrimary,
-                  height: 70,
-                  expectedInterval: expectedInterval,
-                ),
         ],
       ),
     );
@@ -419,7 +409,8 @@ class EnergyCard extends StatelessWidget {
 class _SubStat extends StatelessWidget {
   final String label;
   final String value;
-  const _SubStat({required this.label, required this.value});
+  final String? suffix;
+  const _SubStat({required this.label, required this.value, this.suffix});
 
   @override
   Widget build(BuildContext context) {
@@ -429,13 +420,29 @@ class _SubStat extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: const TextStyle(fontSize: 11.5, color: _muted)),
-          const SizedBox(height: 2),
           Text(
-            value,
+            label,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: liveTextColor(context)),
+            style: const TextStyle(fontSize: 11.5, color: _muted),
+          ),
+          const SizedBox(height: 2),
+          Text.rich(
+            TextSpan(
+              children: [
+                TextSpan(
+                  text: value,
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: liveTextColor(context)),
+                ),
+                if (suffix != null)
+                  TextSpan(
+                    text: '  $suffix',
+                    style: const TextStyle(fontSize: 11.5, color: _muted),
+                  ),
+              ],
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
           ),
         ],
       ),

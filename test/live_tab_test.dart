@@ -78,7 +78,8 @@ void main() {
       await pumpLive(tester, series);
       expect(find.text('ŞU AN ÜRETİLEN GÜÇ'), findsOneWidget);
       expect(find.text('0.69'), findsOneWidget);
-      expect(find.text('+0.12 W · 10 dk'), findsOneWidget);
+      expect(find.text('+0.12 W'), findsOneWidget);
+      expect(find.textContaining('0.69 W', findRichText: true), findsOneWidget); // bugünün en yükseği
     });
 
     testWidgets('Bugünkü enerji, bu saatin enerjisi ve kazanç hesaplanır', (tester) async {
