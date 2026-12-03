@@ -6,6 +6,7 @@ import '../../widgets/big_stat_card.dart';
 import '../../widgets/energy_stat_card.dart';
 import '../../widgets/fade_slide.dart';
 import '../../widgets/metric_card.dart';
+import '../../utils/unit_format.dart';
 import '../../widgets/system_status_card.dart';
 
 class LiveTab extends StatelessWidget {
@@ -51,7 +52,7 @@ class LiveTab extends StatelessWidget {
   Widget build(BuildContext context) {
     const Color kPrimary = Color(0xFF00897B);
 
-    final double gucKw = data.guc / 1000;
+    final guc = livePowerDisplay(data.guc);
 
     final bool isWide = MediaQuery.of(context).size.width > 600;
 
@@ -143,11 +144,11 @@ class LiveTab extends StatelessWidget {
                       delay: const Duration(milliseconds: 700),
                       child: BigStatCard(
                         label: 'ÜRETİLEN GÜÇ',
-                        numericValue: gucKw,
-                        unit: 'kW',
+                        numericValue: guc.value,
+                        unit: guc.unit,
                         icon: Icons.bolt_rounded,
                         color: kPrimary,
-                        decimalPlaces: 3,
+                        decimalPlaces: guc.decimals,
                       ),
                     ),
                   ),
@@ -172,11 +173,11 @@ class LiveTab extends StatelessWidget {
                     delay: const Duration(milliseconds: 700),
                     child: BigStatCard(
                       label: 'ÜRETİLEN GÜÇ',
-                      numericValue: gucKw,
-                      unit: 'kW',
+                      numericValue: guc.value,
+                      unit: guc.unit,
                       icon: Icons.bolt_rounded,
                       color: kPrimary,
-                      decimalPlaces: 3,
+                      decimalPlaces: guc.decimals,
                     ),
                   ),
                   const SizedBox(height: 16),

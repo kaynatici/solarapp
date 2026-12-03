@@ -24,6 +24,9 @@
 #define PANEL_ADI   "Çatı Paneli"
 #define PANEL_ENLEM   39.92
 #define PANEL_BOYLAM  32.85
+// Panelin etiket gücü (W). Ör. 12 V × 0,15 A ≈ 1,8 W. "Üretim durdu" uyarısı ve
+// beklenen üretim hesabı buna göre ölçeklenir.
+#define PANEL_GUCU_W  1.8
 
 // --- Ölçüm ---
 // Sensörler ORNEKLEME_SN saniyede bir okunur; OLCUM_ARALIGI_DK dakikanın ortalaması gönderilir.
@@ -33,6 +36,8 @@
 
 // --- Sensörler: kullanmadıklarınızı 0 yapın ---
 #define SENSOR_INA219   1   // akım/gerilim (I2C: SDA=21, SCL=22)
+// INA219 ölçüm aralığı: küçük panel (< 1 A) için 1 daha hassastır; 2 A'e kadar 0 yapın.
+#define INA219_1A_ARALIGI 1
 #define SENSOR_DHT22    1   // ortam sıcaklığı/nemi
 #define DHT_PIN         4
 #define SENSOR_DS18B20  1   // panel sıcaklığı

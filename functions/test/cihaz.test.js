@@ -104,3 +104,20 @@ test("validateKayit formu doğrular ve normalleştirir", () => {
   assert.match(c.validateKayit({kullaniciAdi: "ali", sifre: "123456", cihazId: "x", eslestirmeKodu: "482915"}).hata, /cihaz ID/);
   assert.match(c.validateKayit({kullaniciAdi: "ali", sifre: "123456", cihazId: "SOLAR-1", eslestirmeKodu: "12"}).hata, /eşleştirme/);
 });
+
+test("üretim durdu eşiği panel kapasitesine göre ölçeklenir", () => {
+  // 1,8 W'lık küçük panel: 300 W/m²'de ~0,54 W beklenir, 0,3 W normaldir
+  const kucuk = {kapasiteW: 1.8};
+  assert.deepEqual(c.uyarilariBelirle({akim: 0.025, gerilim: 12, guc: 0.3, isinim: 300}, kucuk, NOW), []);
+  assert.deepEqual(
+    c.uyarilariBelirle({akim: 0, gerilim: 0.5, guc: 0.01, isinim: 300}, kucuk, NOW).map((u) => u.kategori),
+    ["uretim_durdu"],
+  );
+  // 3 kW panel: 600 W/m²'de 100 W çok düşük
+  assert.equal(c.uyarilariBelirle({akim: 1, gerilim: 100, guc: 100, isinim: 600}, {kapasiteW: 3000}, NOW).length, 1);
+  // Kapasite bilinmiyorsa yalnızca neredeyse sıfır güç alarm verir
+  assert.deepEqual(c.uyarilariBelirle({akim: 0.02, gerilim: 12, guc: 0.24, isinim: 700}, {}, NOW), []);
+  assert.equal(c.kapasiteW(-1), null);
+  assert.equal(c.kapasiteW("5"), null);
+  assert.equal(c.kapasiteW(1.8), 1.8);
+});

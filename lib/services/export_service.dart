@@ -5,6 +5,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:solar_app/models/report_constants.dart';
 import 'package:solar_app/models/solar_data.dart';
+import '../utils/unit_format.dart';
 import 'package:solar_app/services/solar_repository.dart';
 
 /// Excel ve PDF dışa aktarma iş mantığını yöneten saf servis sınıfı.
@@ -168,9 +169,9 @@ class ExportService {
                   ),
                   child: pw.Column(
                     children: [
-                      _pdfRow('Ortalama Güç:', '${avgPower.toStringAsFixed(1)} W', regularFont, bFont),
+                      _pdfRow('Ortalama Güç:', powerDisplay(avgPower).toString(), regularFont, bFont),
                       pw.SizedBox(height: 10),
-                      _pdfRow('Toplam Enerji Üretimi:', '${totalEnergy.toStringAsFixed(2)} kWh', regularFont, bFont),
+                      _pdfRow('Toplam Enerji Üretimi:', energyDisplay(totalEnergy).toString(), regularFont, bFont),
                       pw.SizedBox(height: 10),
                       _pdfRow('Tahmini Toplam Gelir:', '${totalIncome.toStringAsFixed(2)} TL', regularFont, bFont),
                     ],

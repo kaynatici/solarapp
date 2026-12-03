@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../models/solar_data.dart';
 import '../utils/energy_resolver.dart';
+import '../utils/unit_format.dart';
 import 'big_stat_card.dart';
 
 /// Saatlik üretilen enerji kartını saran ve saat başında (+1 sn) tek seferlik
@@ -92,13 +93,15 @@ class _EnergyStatCardState extends State<EnergyStatCard> {
 
   @override
   Widget build(BuildContext context) {
+    final v = _displayValue;
+    final e = v == null ? const DisplayQuantity(0, 'kWh', 3) : energyDisplay(v, kwhDecimals: 3);
     return BigStatCard(
       label: 'ÜRETİLEN ENERJİ',
-      numericValue: _displayValue,
-      unit: 'kWh',
+      numericValue: v == null ? null : e.value,
+      unit: e.unit,
       icon: Icons.energy_savings_leaf_rounded,
       color: widget.color,
-      decimalPlaces: 3,
+      decimalPlaces: e.decimals,
     );
   }
 }

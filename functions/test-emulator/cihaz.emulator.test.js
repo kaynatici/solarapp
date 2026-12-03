@@ -66,7 +66,7 @@ test("ESP32 ilk ölçümle kendini kaydeder, sonra kullanıcı cihaz ID ile hesa
   assert.equal((await gonder({akim: 1, gerilim: 18})).status, 403);
 
   // İlk ölçüm: cihaz ve panel oluşur
-  const ilk = await gonder({akim: 1.5, gerilim: 18, isinim: 400, eslestirmeKodu: KOD, ad: "Çatı", enlem: 39.9, boylam: 32.8});
+  const ilk = await gonder({akim: 1.5, gerilim: 18, isinim: 400, eslestirmeKodu: KOD, ad: "Çatı", enlem: 39.9, boylam: 32.8, kapasiteW: 1.8});
   assert.equal(ilk.status, 200, JSON.stringify(ilk.data));
   assert.equal(ilk.data.yeniCihaz, true);
   const cihaz = (await db.doc("cihazlar/SOLAR-TEST1").get()).data();
@@ -75,6 +75,7 @@ test("ESP32 ilk ölçümle kendini kaydeder, sonra kullanıcı cihaz ID ile hesa
   assert.equal(panel.ad, "Çatı");
   assert.equal(panel.enlem, 39.9);
   assert.deepEqual(panel.uyeUidler, []);
+  assert.equal(panel.kapasiteW, 1.8);
   assert.equal(typeof panel.sonOlcumMs, "number");
 
   // Yanlış anahtar reddedilir

@@ -30,9 +30,28 @@ const UYARI_BEKLEME_MS = 6 * 3600 * 1000;
 /** Bu süre boyunca ölçüm gelmezse "veri kesintisi" uyarısı üretilir. */
 const KESINTI_ESIGI_MS = 30 * 60 * 1000;
 
-/** Üretim durdu: ışınım bu değerin üstündeyken güç neredeyse sıfır. */
+/**
+ * Üretim durdu: ışınım bu değerin üstündeyken güç, beklenen gücün
+ * (kapasiteW × ışınım / 1000) bu oranının altında. Kapasite bilinmiyorsa
+ * mutlak alt sınır kullanılır (1-2 W'lık küçük paneller için de güvenli).
+ */
 const URETIM_DURDU_ISINIM = 200;
-const URETIM_DURDU_GUC = 1;
+const URETIM_DURDU_ORAN = 0.1;
+const URETIM_DURDU_GUC_KAPASITESIZ = 0.02;
+
+/** Panel kapasitesi (W) için kabul edilen aralık. */
+const KAPASITE_ARALIGI = [0.1, 1000000];
+
+/** Kapasite geçerliyse sayı, değilse null. */
+function kapasiteW(v) {
+  return typeof v === "number" && Number.isFinite(v) && v >= KAPASITE_ARALIGI[0] && v <= KAPASITE_ARALIGI[1] ? v : null;
+}
+
+/** Işınıma göre "üretim durdu" sayılacak güç eşiği (W). */
+function uretimDurduEsigi(isinim, kapasite) {
+  const k = kapasiteW(kapasite);
+  return k === null ? URETIM_DURDU_GUC_KAPASITESIZ : k * (isinim / 1000) * URETIM_DURDU_ORAN;
+}
 
 /** Eşleştirme kodu yanlış girilince kilitlenme. */
 const MAX_HATALI_DENEME = 10;
@@ -159,7 +178,7 @@ function validateIlkKayit(anahtar, eslestirmeKodu) {
  * Son ölçüme göre üretilecek uyarıları belirler (bekleme süresine uyarak).
  *
  * @param {object} olcum validateOlcum çıktısı
- * @param {{esikler?: {gerilimMin?: number, gerilimMax?: number}, uyariDurumu?: object}} panel
+ * @param {{kapasiteW?: number, esikler?: {gerilimMin?: number, gerilimMax?: number}, uyariDurumu?: object}} panel
  * @param {number} nowMs
  * @return {Array<{kategori: string, tip: string, baslik: string, mesaj: string}>}
  */
@@ -170,7 +189,7 @@ function uyarilariBelirle(olcum, panel, nowMs) {
   const out = [];
 
   if (typeof olcum.isinim === "number" && olcum.isinim >= URETIM_DURDU_ISINIM &&
-      olcum.guc < URETIM_DURDU_GUC && uygun("uretim_durdu")) {
+      olcum.guc < uretimDurduEsigi(olcum.isinim, panel && panel.kapasiteW) && uygun("uretim_durdu")) {
     out.push({
       kategori: "uretim_durdu",
       tip: "kritik",
@@ -279,6 +298,8 @@ module.exports = {
   isValidCihazId,
   normalizeKullaniciAdi,
   emailFor,
+  kapasiteW,
+  uretimDurduEsigi,
   parseOlcumListesi,
   validateOlcum,
   validateIlkKayit,

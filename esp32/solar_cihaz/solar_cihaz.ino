@@ -176,6 +176,7 @@ String paketJson(size_t adet) {
   s += ",\"enlem\":" + String(PANEL_ENLEM, 6);
   s += ",\"boylam\":" + String(PANEL_BOYLAM, 6);
   s += ",\"aralikDk\":" + String(OLCUM_ARALIGI_DK);
+  s += ",\"kapasiteW\":" + String(PANEL_GUCU_W, 3);
   s += '}';
   return s;
 }
@@ -254,6 +255,9 @@ void setup() {
 #if SENSOR_INA219
   Wire.begin();
   if (!ina219.begin()) Serial.println("[sensor] INA219 bulunamadı!");
+#if INA219_1A_ARALIGI
+  ina219.setCalibration_32V_1A();  // 32 V'a kadar, ~0,04 mA çözünürlük
+#endif
 #endif
 #if SENSOR_DHT22
   dht.begin();

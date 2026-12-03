@@ -293,6 +293,7 @@ exports.olcumGonder = onRequest(async (req, res) => {
         boylam: num(body.boylam),
         birimFiyat: num(body.birimFiyat),
         olcumAraligiDk: Math.max(1, Math.min(60, Math.round(num(body.aralikDk)) || 10)),
+        kapasiteW: cihaz.kapasiteW(body.kapasiteW),
         uyeUidler: [],
         cihazId,
         olusturmaTarihi: FieldValue.serverTimestamp(),
@@ -323,6 +324,12 @@ exports.olcumGonder = onRequest(async (req, res) => {
       ...alanlar,
       zaman_damgasi: Timestamp.fromMillis(zamanMs),
     });
+  }
+  // Kapasite ilk kayıttan sonra eklendiyse (veya değiştiyse) panele işlenir
+  const yeniKapasite = cihaz.kapasiteW(body.kapasiteW);
+  if (!sonuc.yeni && yeniKapasite !== null && sonuc.panel.kapasiteW !== yeniKapasite) {
+    batch.update(panelRef, {kapasiteW: yeniKapasite});
+    sonuc.panel.kapasiteW = yeniKapasite;
   }
   const enSon = gecerli.reduce((a, b) => (b.zamanMs >= a.zamanMs ? b : a));
   const oncekiSon = sonuc.panel.sonOlcumMs || 0;

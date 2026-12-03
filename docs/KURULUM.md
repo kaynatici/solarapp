@@ -88,6 +88,8 @@ kullanır; bu adres de aynı fonksiyona gider.
      ```
    - `ESLESTIRME_KODU`: en az 6 karakter, ör. `482915`
    - `PANEL_ADI`, `PANEL_ENLEM`, `PANEL_BOYLAM`
+   - `PANEL_GUCU_W`: panel etiket gücü, ör. 12 V × 0,15 A ≈ `1.8`. "Üretim durdu"
+     uyarısı ve beklenen üretim buna göre ölçeklenir.
    - Kullanmadığınız sensörleri `0` yapın. Akım/gerilim (`SENSOR_INA219` veya kendi
      okuma kodunuz) zorunludur.
    `config.h` `.gitignore`'dadır; GitHub'a gönderilmez.
@@ -109,7 +111,8 @@ Content-Type: application/json
 
 {"olcumler":[{"akim":2.1,"gerilim":18.4,"guc":38.6,"isinim":640,"panel_sicaklik":41.2,
   "ortam_sicaklik":27.5,"ortam_nem":38,"zaman":1764750000}],
- "eslestirmeKodu":"482915","ad":"Çatı Paneli","enlem":39.92,"boylam":32.85,"aralikDk":10}
+ "eslestirmeKodu":"482915","ad":"Çatı Paneli","enlem":39.92,"boylam":32.85,"aralikDk":10,
+ "kapasiteW":1.8}
 ```
 
 `akim` ve `gerilim` zorunlu; `zaman` Unix saniyesi (UTC) ve son 7 gün içinde olmalı,

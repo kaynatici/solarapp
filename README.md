@@ -38,7 +38,7 @@ Kurulum adımları: **[docs/KURULUM.md](docs/KURULUM.md)**.
 cihazlar/{cihazId}                 anahtarHash, eslestirmeKoduHash, panelId (yalnızca sunucu erişir)
 kullanicilar/{uid}                 kullaniciAdi, email, fcmTokenlar[], yetkili (sunucu yazar)
 paneller/{panelId}                 ad, enlem, boylam, birimFiyat, olcumAraligiDk, uyeUidler[],
-                                   cihazId, sonOlcum, sonOlcumMs, uyariDurumu, esikler
+                                   cihazId, kapasiteW, sonOlcum, sonOlcumMs, uyariDurumu, esikler
   ├─ dakikalik/{doc}               ham ölçümler (zaman_damgasi, akim, gerilim, isinim, ...)
   ├─ saatlik/{doc}                 saatlik enerji özeti (enerji_kwh)
   └─ bildirimler/{doc}             uyarılar (okundu)
@@ -50,7 +50,7 @@ istemci bu alanları doğrudan yazamaz. Hatalı eşleştirme kodu 10 denemeden s
 1 saat kilitler. Firebase Auth e-posta istediği için kullanıcı adı `<ad>@solarapp.local`
 biçiminde saklanır.
 
-Sunucunun ürettiği uyarılar: `uretim_durdu` (ışınım ≥ 200 W/m² iken güç < 1 W),
+Sunucunun ürettiği uyarılar: `uretim_durdu` (ışınım ≥ 200 W/m² iken güç, panel gücüne göre beklenenin %10'undan az),
 `gerilim_dusuk` / `gerilim_yuksek` (panelde `esikler.gerilimMin/Max` tanımlıysa) ve
 `baglanti` (30 dakikadır veri gelmiyorsa; 15 dakikada bir kontrol edilir).
 
