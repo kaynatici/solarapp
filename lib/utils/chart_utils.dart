@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import '../models/report_constants.dart';
 import '../models/solar_data.dart';
@@ -128,6 +130,44 @@ class ChartUtils {
     double min = values.reduce((a, b) => a < b ? a : b);
     double max = values.reduce((a, b) => a > b ? a : b);
     return values.map((v) => normalizeValue(v, min, max)).toList();
+  }
+
+  /// Değeri büyüklüğüne göre okunur sayıda ondalıkla yazar
+  /// (küçük paneller için 0,123 A; büyükler için 1234 W).
+  static String formatValue(double v) => v.toStringAsFixed(decimalsFor(v));
+
+  static int decimalsFor(double v) {
+    final a = v.abs();
+    if (a >= 100) return 0;
+    if (a >= 10) return 1;
+    if (a >= 1) return 2;
+    return 3;
+  }
+
+  /// [span] aralığını yaklaşık [targetTicks] parçaya bölen "yuvarlak" adım (1, 2, 5 × 10^n).
+  static double niceStep(double span, {int targetTicks = 5}) {
+    if (!span.isFinite || span <= 0) return 1;
+    final raw = span / targetTicks;
+    final mag = math.pow(10, (math.log(raw) / math.ln10).floor()).toDouble();
+    final norm = raw / mag;
+    final double k = norm < 1.5 ? 1 : (norm < 3 ? 2 : (norm < 7 ? 5 : 10));
+    return k * mag;
+  }
+
+  /// [step] adımıyla yazılan eksen etiketleri için ondalık sayısı.
+  static int decimalsForStep(double step) {
+    if (step >= 1) return 0;
+    return (-(math.log(step) / math.ln10).floor()).clamp(0, 4);
+  }
+
+  /// "12 sn önce", "5 dk önce", "3 sa önce", "2 gün önce"
+  static String relativeTime(DateTime t, DateTime now) {
+    final d = now.difference(t);
+    if (d.inSeconds < 5) return 'şimdi';
+    if (d.inSeconds < 60) return '${d.inSeconds} sn önce';
+    if (d.inMinutes < 60) return '${d.inMinutes} dk önce';
+    if (d.inHours < 24) return '${d.inHours} sa önce';
+    return '${d.inDays} gün önce';
   }
 
   static String formatTimeOnly(DateTime time) {
