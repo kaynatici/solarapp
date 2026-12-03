@@ -683,7 +683,7 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
 
   Widget _buildSelectedPage() {
     if (selectedPage == 0 || selectedPage == 1) {
-      final SolarData? latestData = history.isNotEmpty ? history.last : null;
+      final SolarData? latestData = _latestRaw;
       final DateTime now = DateTime.now();
       final Duration? delay = latestData != null ? now.difference(latestData.time) : null;
       final bool isNight = isNightMode(latestData, now,
@@ -714,8 +714,7 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
         return Column(
           key: ValueKey('dash_$selectedPage'),
           children: [
-            const SizedBox(height: 28),
-            if (selectedPage == 0) _textDashboard(latestData!),
+            if (selectedPage == 0) _textDashboard(),
             if (selectedPage == 1) _chartDashboard(),
           ],
         );
@@ -1498,19 +1497,30 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
 
 
 
-  Widget _textDashboard(SolarData data) {
+  /// Anlık sayfa ham ölçümleri kullanır; canlı tampon boşsa (ör. önbellekten
+  /// açılış) 10 dakikalık ortalamalara düşülür.
+  List<SolarData> get _liveRawSeries {
+    final raw = _liveSeriesService.series;
+    return raw.isNotEmpty ? raw : history.whereType<SolarData>().toList();
+  }
+
+  /// En son ham ölçüm (gecikme ve gece hesabı için).
+  SolarData? get _latestRaw =>
+      _liveSeriesService.latest ?? (history.isNotEmpty ? history.last : null);
+
+  Widget _textDashboard() {
     return Column(
       children: [
         LiveTab(
-          data: data,
+          series: _liveRawSeries,
           isOffline: isOffline,
           errorMessage: errorMessage,
-          latestEnerjiKwh: latestEnerjiKwh,
-          latestEnerjiBucket: latestEnerjiBucket,
-          history: history,
+          birimFiyat: _panel.gecerliBirimFiyat,
+          intervalMinutes: _panel.olcumAraligiDk > 0 ? _panel.olcumAraligiDk : kMeasurementIntervalMinutes,
           latitude: _panel.konumEnlem,
           longitude: _panel.konumBoylam,
         ),
+        const SizedBox(height: 24),
         if (!_panel.eskiYol) _performanceSection(),
       ],
     );

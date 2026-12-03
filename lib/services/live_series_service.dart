@@ -153,6 +153,8 @@ class LiveSeriesService extends ChangeNotifier {
         _now = now ?? DateTime.now;
 
   List<SolarData> get series => _buffer.items;
+  /// En son ölçüm (ham, ortalamasız); tampon boşsa null.
+  SolarData? get latest => _buffer.isEmpty ? null : _buffer.last;
   Duration get window => _window;
   bool get isConnected => _isConnected;
   bool get isLoading => _isLoading;
