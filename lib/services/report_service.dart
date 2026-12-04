@@ -244,21 +244,34 @@ class ReportService {
       }
     }
 
-    for (final run in missingRuns) {
-      // Saha gününün [00:00, 24:00) aralığı (UTC+3) mutlak zamana çevrilir.
-      final start = run.first.subtract(kPanelUtcOffset).toLocal();
-      final end = run.last
-          .add(const Duration(days: 1))
-          .subtract(kPanelUtcOffset)
-          .subtract(const Duration(milliseconds: 1))
-          .toLocal();
-      final result = await loadRaw(start, end);
+    // Ardışık günler en fazla [rawChunkDays] günlük parçalarla okunur. Böylece
+    // bir parça kayıt sınırına takılsa bile diğer günlerin özeti kaydedilir ve
+    // sonraki raporlarda bu günler bir daha ham veriden okunmaz.
+    final List<List<DateTime>> chunks = [
+      for (final run in missingRuns)
+        for (int i = 0; i < run.length; i += rawChunkDays)
+          run.sublist(i, i + rawChunkDays > run.length ? run.length : i + rawChunkDays),
+    ];
+
+    Future<void> loadChunk(List<DateTime> chunk) async {
+      final result = await loadRaw(_dayStart(chunk.first), _dayEnd(chunk.last));
+      if (result.limitReached && chunk.length > 1) {
+        // Parça sınırı aştı: günler tek tek okunur ki her biri ayrı kaydedilebilsin.
+        for (final day in chunk) {
+          await loadChunk([day]);
+        }
+        return;
+      }
       totals = totals + SolarRepository.summarizeBlocks(result.docs);
       limitReached = limitReached || result.limitReached;
-      rawDays += run.length;
+      rawDays += chunk.length;
       if (saveSummary != null && !result.limitReached) {
-        await _saveCompletedDays(run, result.docs, now, saveSummary);
+        await _saveCompletedDays(chunk, result.docs, now, saveSummary);
       }
+    }
+
+    for (final chunk in chunks) {
+      await loadChunk(chunk);
     }
 
     return ReportSummaryResult(
@@ -268,6 +281,19 @@ class ReportService {
       rawDays: rawDays,
     );
   }
+
+  /// Özeti olmayan günler ham veriden en fazla bu kadar günlük parçalarla okunur.
+  static const int rawChunkDays = 7;
+
+  /// Saha gününün (UTC+3) başlangıcı, mutlak zaman olarak.
+  static DateTime _dayStart(DateTime day) => day.subtract(kPanelUtcOffset).toLocal();
+
+  /// Saha gününün (UTC+3) son milisaniyesi, mutlak zaman olarak.
+  static DateTime _dayEnd(DateTime day) => day
+      .add(const Duration(days: 1))
+      .subtract(kPanelUtcOffset)
+      .subtract(const Duration(milliseconds: 1))
+      .toLocal();
 
   /// Tamamlanmış günlerin özetleri bir sonraki rapor için saklanır (Spark planında
   /// sunucu kodu olmadığından önbelleği uygulama doldurur). Geç gelen

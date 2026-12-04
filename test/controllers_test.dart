@@ -78,6 +78,26 @@ void main() {
       expect(c.hasData, isTrue);
     });
 
+    test('Dönem değişince eski sonuç silinir; PDF hesaplanan dönemin adını kullanır', () async {
+      final c = make(
+        now: DateTime(2025, 1, 3, 15),
+        summaries: {
+          '2025-01-01': {'blokGucToplami': 600.0, 'blokSayisi': 2, 'kayitSayisi': 2},
+        },
+      );
+      c.setMonth(1);
+      await c.calculate();
+      expect(c.resultPeriodLabel, '${kMonths[0]} 2025');
+      expect(c.totalEnergy, greaterThan(0));
+
+      c.setYear(2024);
+      c.setMonth(12);
+      expect(c.totalEnergy, 0, reason: 'başka dönemin sonucu ekranda kalmaz');
+      expect(c.avgPower, 0);
+      expect(c.resultPeriodLabel, isNull);
+      expect(c.periodLabel, '${kMonths[11]} 2024');
+    });
+
     test('Veri yoksa noData döner ve hasData false olur', () async {
       final c = make(now: DateTime(2025, 1, 3));
       expect(await c.calculate(), ReportOutcome.noData);
