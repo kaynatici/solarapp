@@ -66,9 +66,9 @@ void main() {
       expect(find.text('0.140 A'), findsOneWidget); // 1 A altı akım 3 ondalık
       expect(find.text('24.1 °C'), findsOneWidget);
       expect(find.text('10.8 °C'), findsOneWidget);
-      expect(find.text('55 %'), findsOneWidget);
-      expect(find.text('Panel'), findsOneWidget);
-      expect(find.text('Ortam'), findsOneWidget);
+      expect(find.text('%55'), findsOneWidget);
+      expect(find.text('Panel Gerilimi'), findsOneWidget);
+      expect(find.text('Ortam Nemi'), findsOneWidget);
     });
 
     testWidgets('Güç ve 10 dakikalık değişimi gösterilir', (tester) async {
@@ -76,10 +76,10 @@ void main() {
       final series = seri(kNow.subtract(const Duration(seconds: 5)), 121, const Duration(seconds: 10),
           guc: (i) => i <= 60 ? 0.57 : 0.69);
       await pumpLive(tester, series);
-      expect(find.text('ŞU AN ÜRETİLEN GÜÇ'), findsOneWidget);
+      expect(find.text('Üretilen Güç'), findsOneWidget);
       expect(find.text('0.69'), findsOneWidget);
       expect(find.text('+0.12 W'), findsOneWidget);
-      expect(find.textContaining('0.69 W', findRichText: true), findsOneWidget); // bugünün en yükseği
+      expect(find.textContaining('0.69 W ·'), findsOneWidget); // bugünün en yükseği ve saati
     });
 
     testWidgets('Bugünkü enerji, bu saatin enerjisi ve kazanç hesaplanır', (tester) async {
@@ -89,29 +89,31 @@ void main() {
         for (var t = start; !t.isAfter(kNow); t = t.add(const Duration(minutes: 10))) olcum(t, guc: 120),
       ];
       await pumpLive(tester, series, birimFiyat: 2.0);
-      expect(find.text('BUGÜN ÜRETİLEN ENERJİ'), findsOneWidget);
+      expect(find.text('Bugün Üretilen Enerji'), findsOneWidget);
       expect(find.text('1.500'), findsOneWidget);
       expect(find.text('kWh'), findsOneWidget);
       expect(find.text('60.0 Wh'), findsOneWidget);
       expect(find.text('3.00 TL'), findsOneWidget);
     });
 
-    testWidgets('Durum şeridi: canlı, gecikme, bağlantı yok, hata', (tester) async {
+    testWidgets('Sistem durumu: canlı, gecikme, veri yok, bağlantı yok, hata', (tester) async {
       await pumpLive(tester, [olcum(kNow.subtract(const Duration(seconds: 8)))]);
-      expect(find.textContaining('Canlı'), findsOneWidget);
-      expect(find.textContaining('son veri 8 sn önce'), findsOneWidget);
+      expect(find.text('Sistem Durumu'), findsOneWidget);
+      expect(find.text('Aktif · 8 sn önce'), findsOneWidget);
 
       await pumpLive(tester, [olcum(kNow.subtract(const Duration(minutes: 30)))]);
-      expect(find.textContaining('Veri gecikiyor'), findsOneWidget);
+      expect(find.textContaining('Gecikiyor'), findsOneWidget);
 
       await pumpLive(tester, [olcum(kNow.subtract(const Duration(hours: 3)))]);
-      expect(find.textContaining('Cihazdan veri gelmiyor'), findsOneWidget);
+      expect(find.textContaining('Veri gelmiyor'), findsOneWidget);
 
       await pumpLive(tester, [olcum(kNow)], isOffline: true);
-      expect(find.textContaining('Bağlantı yok'), findsOneWidget);
+      expect(find.text('Bağlı değil'), findsOneWidget);
+      expect(find.text('Açık'), findsOneWidget); // offline mod
 
       await pumpLive(tester, [olcum(kNow)], errorMessage: 'izin reddedildi');
-      expect(find.textContaining('Bağlantı hatası'), findsOneWidget);
+      expect(find.text('Hata'), findsOneWidget); // Firebase
+      expect(find.text('Bağlantı hatası'), findsOneWidget); // veri akışı
       expect(find.textContaining('izin reddedildi'), findsOneWidget);
     });
 
@@ -128,9 +130,9 @@ void main() {
     test('Ölçüm kartı sütun sayısı', () {
       expect(LiveTab.metricColumns(900), 3);
       expect(LiveTab.metricColumns(560), 3);
-      expect(LiveTab.metricColumns(360), 3);
-      expect(LiveTab.metricColumns(320), 3);
-      expect(LiveTab.metricColumns(280), 1);
+      expect(LiveTab.metricColumns(360), 2);
+      expect(LiveTab.metricColumns(320), 2);
+      expect(LiveTab.metricColumns(270), 1);
     });
   });
 }

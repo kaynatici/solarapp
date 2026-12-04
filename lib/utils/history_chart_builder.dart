@@ -250,7 +250,7 @@ LineChartData buildHistoryChartData({
             return Padding(
               padding: const EdgeInsets.only(left: 6),
               child: Text(toRight(value).toStringAsFixed(ChartUtils.decimalsForStep(y2Step)),
-                  style: TextStyle(fontSize: 10, color: c2)),
+                  style: TextStyle(fontSize: 11, color: axisTextColor)),
             );
           },
         ),
@@ -265,7 +265,7 @@ LineChartData buildHistoryChartData({
             return Padding(
               padding: const EdgeInsets.only(right: 6),
               child: Text(value.toStringAsFixed(yDecimals),
-                  style: TextStyle(fontSize: 10, color: dualAxis ? c1 : axisTextColor)),
+                  style: TextStyle(fontSize: 11, color: axisTextColor)),
             );
           },
         ),
@@ -280,7 +280,7 @@ LineChartData buildHistoryChartData({
             final text = isTime ? hhmm(value) : value.toStringAsFixed(ChartUtils.decimalsForStep(xStep));
             return Padding(
               padding: const EdgeInsets.only(top: 6),
-              child: Text(text, style: TextStyle(fontSize: 10, color: axisTextColor)),
+              child: Text(text, style: TextStyle(fontSize: 11, color: axisTextColor)),
             );
           },
         ),

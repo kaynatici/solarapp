@@ -1523,7 +1523,7 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
           latitude: _panel.konumEnlem,
           longitude: _panel.konumBoylam,
         ),
-        const SizedBox(height: 24),
+        const SizedBox(height: 16),
         if (!_panel.eskiYol) _performanceSection(),
       ],
     );
