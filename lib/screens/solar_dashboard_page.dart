@@ -717,7 +717,8 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
         return Column(
           key: ValueKey('dash_$selectedPage'),
           children: [
-            if (selectedPage == 0) _textDashboard(),
+            const SizedBox(height: 28),
+            if (selectedPage == 0) _textDashboard(latestData!),
             if (selectedPage == 1) _chartDashboard(),
           ],
         );
@@ -1500,30 +1501,23 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
 
 
 
-  /// Anlık sayfa ham ölçümleri kullanır; canlı tampon boşsa (ör. önbellekten
-  /// açılış) 10 dakikalık ortalamalara düşülür.
-  List<SolarData> get _liveRawSeries {
-    final raw = _liveSeriesService.series;
-    return raw.isNotEmpty ? raw : history.whereType<SolarData>().toList();
-  }
-
   /// En son ham ölçüm (gecikme ve gece hesabı için).
   SolarData? get _latestRaw =>
       _liveSeriesService.latest ?? (history.isNotEmpty ? history.last : null);
 
-  Widget _textDashboard() {
+  Widget _textDashboard(SolarData data) {
     return Column(
       children: [
         LiveTab(
-          series: _liveRawSeries,
+          data: data,
           isOffline: isOffline,
           errorMessage: errorMessage,
-          birimFiyat: _panel.gecerliBirimFiyat,
-          intervalMinutes: _panel.olcumAraligiDk > 0 ? _panel.olcumAraligiDk : kMeasurementIntervalMinutes,
+          latestEnerjiKwh: latestEnerjiKwh,
+          latestEnerjiBucket: latestEnerjiBucket,
+          history: history,
           latitude: _panel.konumEnlem,
           longitude: _panel.konumBoylam,
         ),
-        const SizedBox(height: 16),
         if (!_panel.eskiYol) _performanceSection(),
       ],
     );
@@ -1563,15 +1557,11 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
   Widget _historyDashboard() {
     return HistoryTab(
       selectedDate: _history.selectedDate,
-      dayData: _history.dayData,
-      previousDayData: _history.previousDayData,
-      truncated: _history.truncated,
-      fromCache: _history.fromCache,
-      isLoading: _history.isLoading,
-      errorMessage: _history.errorMessage,
-      chartConfigs: _settings.historyChartConfigs,
-      onDateChanged: (d) => _loadHistory(d),
-      onPickDate: _selectDate,
+      historyIntervalData: ChartUtils.buildDailyIntervals(_history.selectedDate, _history.dayData),
+      isLoadingHistory: _history.isLoading,
+      historyErrorMessage: _history.errorMessage,
+      historyChartConfigs: _settings.historyChartConfigs,
+      onDateTap: _selectDate,
       onAddChart: () {
         _settings.addHistoryChart();
         _saveSettings();
@@ -1585,9 +1575,6 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
         _saveSettings();
       },
       onRetry: () => _loadHistory(_history.selectedDate),
-      birimFiyat: _panel.gecerliBirimFiyat,
-      intervalMinutes: _panel.olcumAraligiDk > 0 ? _panel.olcumAraligiDk : kMeasurementIntervalMinutes,
-      firstDate: DateTime.now().subtract(HistoryController.kMaxLookback),
     );
   }
 
