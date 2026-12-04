@@ -130,11 +130,11 @@ void main() {
         loadSummaries: (_, _) async => throw Exception('permission-denied'),
         loadRaw: (start, end) async {
           rawCallCount++;
-          expect(start, trt(2025, 1, 1));
+          if (rawCallCount == 1) expect(start, trt(2025, 1, 1));
           return const ReportFetchResult(docs: [], limitReached: true);
         },
       );
-      expect(rawCallCount, 1);
+      expect(rawCallCount, 1 + 6, reason: 'sınıra takılan 6 günlük parça gün gün yeniden okunur');
       expect(result.rawDays, 6);
       expect(result.totals.hasData, isFalse);
       expect(result.limitReached, isTrue);
@@ -182,6 +182,48 @@ void main() {
         saveSummary: (key, _) async => saved.add(key),
       );
       expect(saved, isEmpty);
+    });
+
+    test('Uzun dönem 7 günlük parçalarla okunur, her parçanın günleri kaydedilir', () async {
+      final calls = <List<DateTime>>[];
+      final saved = <String>[];
+      final result = await ReportService.fetchReportSummary(
+        range: range,
+        now: trt(2025, 2, 10), // Ocak'ın tamamı geçmişte
+        loadSummaries: (_, _) async => {},
+        loadRaw: (start, end) async {
+          calls.add([start, end]);
+          return ReportFetchResult(docs: [olcum(start.add(const Duration(hours: 12)), 60)], limitReached: false);
+        },
+        saveSummary: (key, _) async => saved.add(key),
+      );
+      expect(calls.length, 5, reason: '31 gün = 7+7+7+7+3');
+      expect(calls[1][0], trt(2025, 1, 8));
+      expect(calls.last[1], trt(2025, 2, 1).subtract(const Duration(milliseconds: 1)));
+      expect(result.rawDays, 31);
+      expect(saved.length, 31);
+      expect(result.limitReached, isFalse);
+    });
+
+    test('Sınıra takılan parça gün gün okunur; sığan günler kaydedilir, takılan gün kaydedilmez', () async {
+      final saved = <String>[];
+      final result = await ReportService.fetchReportSummary(
+        range: range,
+        now: now, // 1-6 Ocak tek parça
+        loadSummaries: (_, _) async => {},
+        loadRaw: (start, end) async {
+          final days = end.difference(start).inHours ~/ 24 + 1;
+          // Parçanın tamamı sınırı aşar; tek gün sorguları sığar, 3 Ocak hariç
+          final over = days > 1 || start == trt(2025, 1, 3);
+          return ReportFetchResult(docs: [olcum(start.add(const Duration(hours: 12)), 60)], limitReached: over);
+        },
+        saveSummary: (key, _) async => saved.add(key),
+      );
+      // 6 Ocak bugün (kaydedilmez), 3 Ocak sınıra takıldı
+      expect(saved, ['2025-01-01', '2025-01-02', '2025-01-04', '2025-01-05']);
+      expect(result.rawDays, 6);
+      expect(result.limitReached, isTrue);
+      expect(result.totals.blockCount, 6);
     });
   });
 }

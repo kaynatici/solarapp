@@ -1715,15 +1715,16 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
   Future<void> _downloadPdfReport() async {
     try {
       final r = _reports;
+      final type = r.resultReportType ?? r.reportType;
       final pdfBytes = await ExportService.generatePdfBytes(
-        reportType: r.reportType,
-        periodRange: r.periodLabel,
+        reportType: type,
+        periodRange: r.resultPeriodLabel ?? r.periodLabel,
         avgPower: r.avgPower,
         totalEnergy: r.totalEnergy,
         totalIncome: r.totalIncome,
         reportLimitReached: r.limitReached,
       );
-      final String safeType = ExportService.toPdfSafeString(r.reportType).toLowerCase();
+      final String safeType = ExportService.toPdfSafeString(type).toLowerCase();
       final String fileName = 'solar_rapor_${safeType}_${DateTime.now().millisecondsSinceEpoch}.pdf';
       await _saveAndOpen(pdfBytes, fileName, isPdf: true);
       _showSnack(kIsWeb ? 'PDF yazdırma / indirme başlatıldı.' : 'PDF oluşturuldu ve açılıyor.');

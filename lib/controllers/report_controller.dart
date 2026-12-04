@@ -60,6 +60,7 @@ class ReportController extends ChangeNotifier {
 
   void setReportType(String type) {
     _reportType = type;
+    _clearResult();
     notifyListeners();
   }
 
@@ -73,20 +74,23 @@ class ReportController extends ChangeNotifier {
       final current = seasons.indexOf(ReportService.getCurrentSeason(now));
       if (seasons.indexOf(_season) > current) _season = seasons[current];
     }
+    _clearResult();
     notifyListeners();
   }
 
   void setMonth(int month) {
     _month = month;
+    _clearResult();
     notifyListeners();
   }
 
   void setSeason(String season) {
     _season = season;
+    _clearResult();
     notifyListeners();
   }
 
-  /// PDF başlığında kullanılan dönem metni (ör. "Ocak 2025", "Yaz 2025", "2025 Yılı").
+  /// Seçili dönemin metni (ör. "Ocak 2025", "Yaz 2025", "2025 Yılı").
   String get periodLabel {
     if (_reportType == ReportType.aylik) return '${kMonths[_month - 1]} $_year';
     if (_reportType == ReportType.mevsimlik) return '$_season $_year';
@@ -102,12 +106,26 @@ class ReportController extends ChangeNotifier {
   bool limitReached = false;
   String? errorMessage;
 
-  Future<ReportOutcome> calculate() async {
-    isCalculating = true;
-    errorMessage = null;
+  /// Ekrandaki sonucun hesaplandığı dönem ve rapor türü (PDF bunları kullanır;
+  /// açılır listeden başka dönem seçilmiş olsa bile sonuçla uyumlu kalır).
+  String? resultPeriodLabel;
+  String? resultReportType;
+
+  /// Dönem değişince önceki dönemin sonucu ekrandan kalkar.
+  void _clearResult() {
+    avgPower = totalEnergy = totalIncome = 0;
     hasData = true;
     limitReached = false;
-    avgPower = totalEnergy = totalIncome = 0;
+    errorMessage = null;
+    resultPeriodLabel = null;
+    resultReportType = null;
+  }
+
+  Future<ReportOutcome> calculate() async {
+    isCalculating = true;
+    _clearResult();
+    final label = periodLabel;
+    final type = _reportType;
     notifyListeners();
 
     try {
@@ -142,6 +160,8 @@ class ReportController extends ChangeNotifier {
         avgPower = summary['avgPower'] ?? 0;
         totalEnergy = summary['totalEnergy'] ?? 0;
         totalIncome = summary['totalIncome'] ?? 0;
+        resultPeriodLabel = label;
+        resultReportType = type;
       }
       if (!hasData) return ReportOutcome.noData;
       return limitReached ? ReportOutcome.limitReached : ReportOutcome.ok;
