@@ -22,7 +22,7 @@ class PerformanceCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (state.status == PerformanceStatus.noData) return const SizedBox.shrink();
-    final textColor = liveTextColor(context);
+    final textColor = liveAccentColor(context);
     final subColor = textColor;
 
     return SizedBox(
@@ -30,6 +30,7 @@ class PerformanceCard extends StatelessWidget {
       child: UiSectionCard(
         icon: Icons.auto_graph_rounded,
         title: 'Verim (Gerçek / Beklenen)',
+        textColor: textColor,
         trailing: onResetCalibration != null && state.status == PerformanceStatus.ready
             ? IconButton(
                 tooltip: 'Kalibrasyonu sıfırla',
@@ -50,8 +51,10 @@ class PerformanceCard extends StatelessWidget {
     final total = state.calibrationRequired <= 0 ? 1 : state.calibrationRequired;
     final p = (state.calibrationHours / total).clamp(0.0, 1.0);
     return [
-      Text('Panelin normal üretimi öğreniliyor',
-          style: TextStyle(color: textColor, fontWeight: FontWeight.bold, fontSize: kUiFontSize)),
+      Text(
+        'Panelin normal üretimi öğreniliyor',
+        style: TextStyle(color: textColor, fontWeight: FontWeight.bold, fontSize: kUiFontSize),
+      ),
       const SizedBox(height: 12),
       LinearProgressIndicator(
         value: p,
@@ -61,9 +64,11 @@ class PerformanceCard extends StatelessWidget {
         backgroundColor: kLivePrimary.withValues(alpha: 0.2),
       ),
       const SizedBox(height: 12),
-      Text('${state.calibrationHours} / ${state.calibrationRequired} güneşli saat. '
-          'Bu sürede panelin temiz ve gölgesiz olması en doğru sonucu verir.',
-          style: TextStyle(color: subColor, fontSize: kUiFontSize)),
+      Text(
+        '${state.calibrationHours} / ${state.calibrationRequired} güneşli saat. '
+        'Bu sürede panelin temiz ve gölgesiz olması en doğru sonucu verir.',
+        style: TextStyle(color: subColor, fontSize: kUiFontSize),
+      ),
     ];
   }
 
@@ -90,7 +95,7 @@ class PerformanceCard extends StatelessWidget {
                 child: Text(
                   'Son ${ExpectedModel.ardisikSaat} saattir üretim beklenenin %${(low * 100).round()}\'i. '
                   'Panel kirli, gölgede veya hizası bozuk olabilir.',
-                  style: TextStyle(color: textColor, fontSize: kUiFontSize),
+                  style: TextStyle(color: Colors.red.shade400, fontSize: kUiFontSize),
                 ),
               ),
             ],
@@ -99,20 +104,25 @@ class PerformanceCard extends StatelessWidget {
         const SizedBox(height: 12),
       ],
       if (last == null)
-        Text('Henüz karşılaştırılacak saat yok.', style: TextStyle(color: subColor, fontSize: kUiFontSize))
+        Text(
+          'Henüz karşılaştırılacak saat yok.',
+          style: TextStyle(color: subColor, fontSize: kUiFontSize),
+        )
       else
         UiGrid(
           columns: 3,
           children: [
-            UiField(label: 'Son saat (gerçek)', value: powerDisplay(last.actualW!).toString()),
-            UiField(label: 'Beklenen', value: powerDisplay(last.expectedW!).toString()),
-            UiField(label: 'Oran', value: '%${(last.ratio! * 100).round()}'),
+            UiField(label: 'Son saat (gerçek)', value: powerDisplay(last.actualW!).toString(), color: textColor),
+            UiField(label: 'Beklenen', value: powerDisplay(last.expectedW!).toString(), color: textColor),
+            UiField(label: 'Oran', value: '%${(last.ratio! * 100).round()}', color: textColor),
           ],
         ),
       if (today != null) ...[
         const SizedBox(height: 16),
-        Text('Bugün güneşli saatlerde: %${(today * 100).round()}',
-            style: TextStyle(color: textColor, fontWeight: FontWeight.bold, fontSize: kUiFontSize)),
+        Text(
+          'Bugün güneşli saatlerde: %${(today * 100).round()}',
+          style: TextStyle(color: textColor, fontWeight: FontWeight.bold, fontSize: kUiFontSize),
+        ),
       ],
       if (shown.isNotEmpty) ...[
         const SizedBox(height: 12),
@@ -124,14 +134,12 @@ class PerformanceCard extends StatelessWidget {
               for (final h in shown)
                 Expanded(
                   child: Tooltip(
-                    message: '${panelWallClock(h.time).hour.toString().padLeft(2, '0')}:00  %${(h.ratio! * 100).round()}',
+                    message:
+                        '${panelWallClock(h.time).hour.toString().padLeft(2, '0')}:00  %${(h.ratio! * 100).round()}',
                     child: Container(
                       margin: const EdgeInsets.symmetric(horizontal: 2),
                       height: 48 * h.ratio!.clamp(0.05, 1.2) / 1.2,
-                      decoration: BoxDecoration(
-                        color: ratioColor(h.ratio!),
-                        borderRadius: BorderRadius.circular(3),
-                      ),
+                      decoration: BoxDecoration(color: ratioColor(h.ratio!), borderRadius: BorderRadius.circular(3)),
                     ),
                   ),
                 ),
@@ -140,7 +148,10 @@ class PerformanceCard extends StatelessWidget {
         ),
         const SizedBox(height: 4),
         const SizedBox(height: 4),
-        Text('Son ${shown.length} saat', style: TextStyle(color: subColor, fontSize: kUiFontSize)),
+        Text(
+          'Son ${shown.length} saat',
+          style: TextStyle(color: subColor, fontSize: kUiFontSize),
+        ),
       ],
     ];
   }
@@ -151,8 +162,9 @@ class PerformanceCard extends StatelessWidget {
       builder: (ctx) => AlertDialog(
         title: const Text('Kalibrasyon sıfırlansın mı?'),
         content: const Text(
-            'Paneli temizlediyseniz veya donanımı değiştirdiyseniz kullanın. '
-            'Beklenen üretim sonraki güneşli saatlerden yeniden öğrenilir.'),
+          'Paneli temizlediyseniz veya donanımı değiştirdiyseniz kullanın. '
+          'Beklenen üretim sonraki güneşli saatlerden yeniden öğrenilir.',
+        ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Vazgeç')),
           FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Sıfırla')),
@@ -167,8 +179,9 @@ class PerformanceCard extends StatelessWidget {
       }
     } catch (e) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(e.toString()), backgroundColor: Colors.red.shade700));
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(e.toString()), backgroundColor: Colors.red.shade700));
       }
     }
   }

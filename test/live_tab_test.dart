@@ -117,6 +117,30 @@ void main() {
       expect(find.textContaining('izin reddedildi'), findsOneWidget);
     });
 
+    testWidgets('Durum kutucukları duruma göre renklenir: çalışıyor teal, uyarı turuncu, sorun kırmızı', (tester) async {
+      Finder chip(String label, String status) => find.byKey(ValueKey('status_${label}_$status'));
+
+      await pumpLive(tester, [olcum(kNow.subtract(const Duration(seconds: 8)))]);
+      expect(chip('İnternet', 'ok'), findsOneWidget);
+      expect(chip('Firebase', 'ok'), findsOneWidget);
+      expect(chip('Veri Akışı', 'ok'), findsOneWidget);
+      expect(chip('Offline Mod', 'ok'), findsOneWidget);
+
+      await pumpLive(tester, [olcum(kNow.subtract(const Duration(minutes: 30)))]);
+      expect(chip('Veri Akışı', 'warn'), findsOneWidget);
+
+      await pumpLive(tester, [olcum(kNow.subtract(const Duration(hours: 3)))]);
+      expect(chip('Veri Akışı', 'bad'), findsOneWidget);
+
+      await pumpLive(tester, [olcum(kNow)], isOffline: true);
+      expect(chip('İnternet', 'bad'), findsOneWidget);
+      expect(chip('Firebase', 'warn'), findsOneWidget);
+      expect(chip('Offline Mod', 'warn'), findsOneWidget);
+
+      await pumpLive(tester, [olcum(kNow)], errorMessage: 'izin reddedildi');
+      expect(chip('Firebase', 'bad'), findsOneWidget);
+    });
+
     testWidgets('Dar ekranda büyük kartlar alt alta dizilir, taşma olmaz', (tester) async {
       final series = seri(kNow, 30, const Duration(minutes: 2));
       await pumpLive(tester, series, size: const Size(360, 2400));

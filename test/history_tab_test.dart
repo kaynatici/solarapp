@@ -34,7 +34,7 @@ Future<void> pumpHistory(
   String? error,
   bool truncated = false,
   List<ChartConfig>? configs,
-  ValueChanged<DateTime>? onDateChanged,
+  VoidCallback? onPickDate,
   VoidCallback? onRetry,
   void Function(int, ChartConfig)? onChanged,
 }) async {
@@ -52,14 +52,11 @@ Future<void> pumpHistory(
           isLoading: isLoading,
           errorMessage: error,
           chartConfigs: configs ?? [ChartConfig(xParameter: 'Zaman', y1Parameter: 'Güç')],
-          onDateChanged: onDateChanged ?? (_) {},
-          onPickDate: () {},
+          onPickDate: onPickDate ?? () {},
           onAddChart: () {},
           onRemoveChart: (_) {},
           onChartConfigChanged: onChanged ?? (_, _) {},
           onRetry: onRetry,
-          birimFiyat: 2.0,
-          firstDate: DateTime(2026, 3, 1),
           clock: () => kNow,
         ),
       ),
@@ -90,33 +87,19 @@ void main() {
       expect(find.text('Cumartesi, 9 Mayıs 2026 için ölçüm yok.'), findsOneWidget);
     });
 
-    testWidgets('Önceki/sonraki gün ve Bugün düğmeleri', (tester) async {
-      final asked = <DateTime>[];
-      await pumpHistory(tester, onDateChanged: asked.add);
-      await tester.tap(find.byTooltip('Önceki gün'));
-      await tester.tap(find.byTooltip('Sonraki gün'));
-      await tester.tap(find.text('Bugüne dön'));
-      expect(asked, [DateTime(2026, 5, 8), DateTime(2026, 5, 10), DateTime(2026, 5, 10)]);
-
-      // Bugündeyken ileri gidilemez ve "Bugüne dön" düğmesi yoktur
-      asked.clear();
-      await pumpHistory(tester, date: DateTime(2026, 5, 10), onDateChanged: asked.add);
-      await tester.tap(find.byTooltip('Sonraki gün'));
-      expect(asked, isEmpty);
-      expect(find.text('Bugün · 10 Mayıs'), findsOneWidget);
+    testWidgets('Gün seçimi yalnızca tarih kutusudur; ok, Bugüne dön ve günün özeti yoktur', (tester) async {
+      var picked = 0;
+      await pumpHistory(tester, dayData: gun(DateTime(2026, 5, 9)), onPickDate: () => picked++);
+      expect(find.text('Gün Seçin'), findsOneWidget);
+      expect(find.byTooltip('Önceki gün'), findsNothing);
+      expect(find.byTooltip('Sonraki gün'), findsNothing);
       expect(find.text('Bugüne dön'), findsNothing);
-    });
+      expect(find.text('Günün Özeti'), findsNothing);
+      await tester.tap(find.text('Cumartesi, 9 Mayıs 2026'));
+      expect(picked, 1);
 
-    testWidgets('Günün özeti önceki günle kıyaslanır', (tester) async {
-      final day = DateTime(2026, 5, 9);
-      await pumpHistory(tester, dayData: gun(day), previous: gun(DateTime(2026, 5, 8), k: 0.5));
-      expect(find.text('Günün Özeti'), findsOneWidget);
-      // Üçgen profil: 8 saat × 1 W / 2 = 4 Wh
-      expect(find.textContaining('4.00', findRichText: true), findsOneWidget);
-      expect(find.textContaining('%100 önceki güne göre'), findsOneWidget);
-      expect(find.textContaining('12:00', findRichText: true), findsWidgets);
-      expect(find.text('7 sa 40 dk'), findsOneWidget);
-      expect(find.text('08:10 – 15:50'), findsOneWidget);
+      await pumpHistory(tester, date: DateTime(2026, 5, 10));
+      expect(find.text('Bugün · 10 Mayıs'), findsOneWidget);
     });
 
     testWidgets('Grafik kartı: ayar penceresi ve önceki gün anahtarı', (tester) async {

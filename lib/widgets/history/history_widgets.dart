@@ -6,7 +6,6 @@ import '../../models/report_constants.dart';
 import '../../models/solar_data.dart';
 import '../../utils/chart_utils.dart';
 import '../../utils/history_chart_builder.dart';
-import '../../utils/live_stats.dart';
 import '../../utils/unit_format.dart';
 import '../live/live_cards.dart';
 
@@ -26,39 +25,18 @@ String formatCompactDate(DateTime d) =>
 /// "3 Aralık"
 String formatShortDate(DateTime d) => '${d.day} ${_aylar[d.month - 1]}';
 
-String formatDuration(Duration d) {
-  final h = d.inHours, m = d.inMinutes % 60;
-  if (h == 0) return '$m dk';
-  return m == 0 ? '$h sa' : '$h sa $m dk';
-}
-
-/// "Gün Seçin" kartı: ‹ önceki gün · tarih kutusu · sonraki gün › ve "Bugüne dön".
+/// "Gün Seçin" kartı: dokununca takvim açılan tek tarih kutusu.
 class HistoryDateBar extends StatelessWidget {
   final DateTime selectedDate;
   final DateTime today;
-  final DateTime firstDate;
-  final ValueChanged<DateTime> onDateChanged;
   final VoidCallback onPickDate;
 
-  const HistoryDateBar({
-    super.key,
-    required this.selectedDate,
-    required this.today,
-    required this.firstDate,
-    required this.onDateChanged,
-    required this.onPickDate,
-  });
+  const HistoryDateBar({super.key, required this.selectedDate, required this.today, required this.onPickDate});
 
   @override
   Widget build(BuildContext context) {
     final day = DateTime(selectedDate.year, selectedDate.month, selectedDate.day);
-    final todayDay = DateTime(today.year, today.month, today.day);
-    final firstDay = DateTime(firstDate.year, firstDate.month, firstDate.day);
-    final prev = DateTime(day.year, day.month, day.day - 1);
-    final next = DateTime(day.year, day.month, day.day + 1);
-    final bool canPrev = !prev.isBefore(firstDay);
-    final bool canNext = !next.isAfter(todayDay);
-    final bool isToday = day == todayDay;
+    final bool isToday = day == DateTime(today.year, today.month, today.day);
 
     return UiSectionCard(
       icon: Icons.calendar_month_rounded,
@@ -69,164 +47,35 @@ class HistoryDateBar extends StatelessWidget {
           final label = isToday
               ? 'Bugün · ${formatShortDate(day)}'
               : (narrow ? formatCompactDate(day) : formatLongDate(day));
-          return Row(
-            children: [
-              _SquareButton(
-                icon: Icons.chevron_left_rounded,
-                tooltip: 'Önceki gün',
-                onTap: canPrev ? () => onDateChanged(prev) : null,
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Material(
-                  color: uiFieldColor(context),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    side: BorderSide(color: uiBorderColor(context)),
-                  ),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(14),
-                    onTap: onPickDate,
-                    child: SizedBox(
-                      height: 54,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        child: Row(
-                          children: [
-                            const Icon(Icons.calendar_today_outlined, color: kLivePrimary, size: 18),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Text(label,
-                                  maxLines: 1, overflow: TextOverflow.ellipsis, style: uiText(context, bold: true)),
-                            ),
-                          ],
-                        ),
+          return Material(
+            color: uiFieldColor(context),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+              side: BorderSide(color: uiBorderColor(context)),
+            ),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(14),
+              onTap: onPickDate,
+              child: SizedBox(
+                height: 54,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.calendar_today_outlined, color: kLivePrimary, size: 18),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(label,
+                            maxLines: 1, overflow: TextOverflow.ellipsis, style: uiText(context, bold: true)),
                       ),
-                    ),
+                      Icon(Icons.arrow_drop_down_rounded, color: liveTextColor(context)),
+                    ],
                   ),
                 ),
               ),
-              const SizedBox(width: 12),
-              _SquareButton(
-                icon: Icons.chevron_right_rounded,
-                tooltip: 'Sonraki gün',
-                onTap: canNext ? () => onDateChanged(next) : null,
-              ),
-            ],
+            ),
           );
         }),
-        if (!isToday) ...[
-          const SizedBox(height: 16),
-          UiChoiceChip(
-            label: 'Bugüne dön',
-            icon: Icons.today_rounded,
-            selected: false,
-            onSelected: (_) => onDateChanged(todayDay),
-          ),
-        ],
-      ],
-    );
-  }
-}
-
-class _SquareButton extends StatelessWidget {
-  final IconData icon;
-  final String tooltip;
-  final VoidCallback? onTap;
-  const _SquareButton({required this.icon, required this.tooltip, this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    final enabled = onTap != null;
-    return Tooltip(
-      message: tooltip,
-      child: Material(
-        color: uiFieldColor(context),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-          side: BorderSide(color: uiBorderColor(context)),
-        ),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(14),
-          onTap: onTap,
-          child: SizedBox(
-            width: 54,
-            height: 54,
-            child: Icon(icon, color: liveTextColor(context).withValues(alpha: enabled ? 1 : 0.3)),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Günün özeti: enerji, en yüksek güç, üretim süresi ve kazanç; önceki günle kıyaslı.
-class DaySummaryCard extends StatelessWidget {
-  final DaySummary summary;
-  final DaySummary? previous;
-  final bool isToday;
-  final double birimFiyat;
-
-  const DaySummaryCard({
-    super.key,
-    required this.summary,
-    this.previous,
-    this.isToday = false,
-    required this.birimFiyat,
-  });
-
-  static String _tl(double tl) {
-    if (tl > 0 && tl < 0.01) return '< 0.01 TL';
-    return '${tl.toStringAsFixed(2)} TL';
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final energy = energyDisplay(summary.energyKwh, kwhDecimals: 3);
-    final peak = summary.peak;
-    final prev = previous;
-
-    String? energyNote;
-    if (prev != null && prev.energyKwh > 0) {
-      final pct = (summary.energyKwh - prev.energyKwh) / prev.energyKwh * 100;
-      final sign = pct >= 0 ? '+' : '−';
-      energyNote = '$sign%${pct.abs().toStringAsFixed(0)} ${isToday ? 'dünün bu saatine göre' : 'önceki güne göre'}';
-    }
-    final prevPeak = prev?.peak;
-
-    return UiSectionCard(
-      icon: Icons.summarize_outlined,
-      title: 'Günün Özeti',
-      children: [
-        UiGrid(
-          columns: 2,
-          children: [
-            UiField(
-              label: isToday ? 'Üretilen enerji (şu ana kadar)' : 'Üretilen enerji',
-              value: '${energy.value.toStringAsFixed(energy.decimals)} ${energy.unit}',
-              detail: energyNote ?? 'Önceki gün verisi yok',
-            ),
-            UiField(
-              label: 'En yüksek güç',
-              value: peak == null ? '—' : '${livePowerDisplay(peak.guc)} · ${ChartUtils.formatTimeOnly(peak.time)}',
-              detail: prevPeak == null
-                  ? 'Önceki gün verisi yok'
-                  : '${isToday ? 'Dün bu saate kadar' : 'Önceki gün'} ${livePowerDisplay(prevPeak.guc)}',
-            ),
-            UiField(
-              label: 'Üretim süresi',
-              value: summary.firstProduction == null ? '—' : formatDuration(summary.productionTime),
-              detail: summary.firstProduction == null
-                  ? 'Üretim olmadı'
-                  : '${ChartUtils.formatTimeOnly(summary.firstProduction!)} – ${ChartUtils.formatTimeOnly(summary.lastProduction!)}',
-            ),
-            UiField(
-              label: 'Kazanç',
-              value: _tl(summary.energyKwh * birimFiyat),
-              detail: '${birimFiyat.toStringAsFixed(2)} TL/kWh',
-            ),
-          ],
-        ),
       ],
     );
   }
