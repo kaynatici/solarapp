@@ -95,21 +95,22 @@ void main() {
       await pumpHistory(tester, onDateChanged: asked.add);
       await tester.tap(find.byTooltip('Önceki gün'));
       await tester.tap(find.byTooltip('Sonraki gün'));
-      await tester.tap(find.text('Bugün'));
+      await tester.tap(find.text('Bugüne dön'));
       expect(asked, [DateTime(2026, 5, 8), DateTime(2026, 5, 10), DateTime(2026, 5, 10)]);
 
-      // Bugündeyken ileri gidilemez ve "Bugün" düğmesi yoktur
+      // Bugündeyken ileri gidilemez ve "Bugüne dön" düğmesi yoktur
       asked.clear();
       await pumpHistory(tester, date: DateTime(2026, 5, 10), onDateChanged: asked.add);
       await tester.tap(find.byTooltip('Sonraki gün'));
       expect(asked, isEmpty);
       expect(find.text('Bugün · 10 Mayıs'), findsOneWidget);
+      expect(find.text('Bugüne dön'), findsNothing);
     });
 
     testWidgets('Günün özeti önceki günle kıyaslanır', (tester) async {
       final day = DateTime(2026, 5, 9);
       await pumpHistory(tester, dayData: gun(day), previous: gun(DateTime(2026, 5, 8), k: 0.5));
-      expect(find.text('GÜNÜN ÖZETİ'), findsOneWidget);
+      expect(find.text('Günün Özeti'), findsOneWidget);
       // Üçgen profil: 8 saat × 1 W / 2 = 4 Wh
       expect(find.textContaining('4.00', findRichText: true), findsOneWidget);
       expect(find.textContaining('%100 önceki güne göre'), findsOneWidget);

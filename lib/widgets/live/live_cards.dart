@@ -6,66 +6,273 @@ import '../../utils/chart_utils.dart';
 import '../../utils/unit_format.dart';
 import '../animated_counter.dart';
 
+// ---------------------------------------------------------------------------
+// Ortak görünüm (Raporlar sayfasıyla aynı): koyu/açık kart, tek yazı boyu ve
+// tek yazı rengi; yeşil yalnızca simgelerde ve seçili düğmelerde.
+// ---------------------------------------------------------------------------
+
 const Color kLivePrimary = Color(0xFF00897B);
 
+/// Sayfadaki tüm yazıların boyu (büyük ana değerler hariç).
+const double kUiFontSize = 15;
+
+bool _isDark(BuildContext context) => Theme.of(context).brightness == Brightness.dark;
+
+Color liveTextColor(BuildContext context) => _isDark(context) ? const Color(0xFFE0E0E0) : const Color(0xFF263238);
+
+/// Değer kutularının zemini (Raporlar'daki açılır kutularla aynı).
+Color uiFieldColor(BuildContext context) => _isDark(context) ? const Color(0xFF2A2A2A) : const Color(0xFFF5F7F7);
+
+Color uiBorderColor(BuildContext context) => _isDark(context) ? Colors.grey.shade800 : Colors.grey.shade300;
+
+TextStyle uiText(BuildContext context, {bool bold = false}) => TextStyle(
+      fontSize: kUiFontSize,
+      color: liveTextColor(context),
+      fontWeight: bold ? FontWeight.bold : FontWeight.normal,
+    );
+
 BoxDecoration liveCardDecoration(BuildContext context) {
-  final bool isDark = Theme.of(context).brightness == Brightness.dark;
   return BoxDecoration(
     color: Theme.of(context).cardColor,
     borderRadius: BorderRadius.circular(24),
     boxShadow: [
       BoxShadow(
-        color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.04),
-        blurRadius: 20,
-        offset: const Offset(0, 10),
+        color: Colors.black.withValues(alpha: _isDark(context) ? 0.2 : 0.03),
+        blurRadius: 15,
+        offset: const Offset(0, 5),
       ),
     ],
   );
 }
 
-Color liveTextColor(BuildContext context) =>
-    Theme.of(context).brightness == Brightness.dark ? const Color(0xFFE0E0E0) : const Color(0xFF263238);
+BoxDecoration uiFieldDecoration(BuildContext context) => BoxDecoration(
+      color: uiFieldColor(context),
+      borderRadius: BorderRadius.circular(14),
+      border: Border.all(color: uiBorderColor(context)),
+    );
 
-const Color _muted = Color(0xFF78909C);
+/// Başlıklı kart: solda yeşil simge, kalın başlık, isteğe bağlı sağ öğe.
+class UiSectionCard extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final Widget? trailing;
+  final List<Widget> children;
 
-/// Sistem durumu tek satırda: ne olduğu ve son verinin ne zaman geldiği.
+  const UiSectionCard({super.key, required this.icon, required this.title, this.trailing, required this.children});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(24),
+      decoration: liveCardDecoration(context),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, color: kLivePrimary, size: 24),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: uiText(context, bold: true)),
+              ),
+              ?trailing,
+            ],
+          ),
+          const SizedBox(height: 20),
+          ...children,
+        ],
+      ),
+    );
+  }
+}
+
+/// Üstte etiket, altında çerçeveli kutu içinde değer.
+class UiField extends StatelessWidget {
+  final String label;
+  final String value;
+  final String? detail;
+  final IconData? icon;
+
+  const UiField({super.key, required this.label, required this.value, this.detail, this.icon});
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: uiText(context)),
+        const SizedBox(height: 8),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          decoration: uiFieldDecoration(context),
+          child: Row(
+            children: [
+              if (icon != null) ...[Icon(icon, color: kLivePrimary, size: 18), const SizedBox(width: 10)],
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(value, maxLines: 1, overflow: TextOverflow.ellipsis, style: uiText(context, bold: true)),
+                    if (detail != null) ...[
+                      const SizedBox(height: 2),
+                      Text(detail!, maxLines: 2, overflow: TextOverflow.ellipsis, style: uiText(context)),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Öğeleri eşit genişlikte sütunlara dizer; dar ekranda en fazla 2 sütun.
+class UiGrid extends StatelessWidget {
+  final int columns;
+  final List<Widget> children;
+  final double gap;
+
+  const UiGrid({super.key, required this.columns, required this.children, this.gap = 16});
+
+  static int columnsFor(double width, int wanted) {
+    if (width < 280) return 1;
+    if (width < 500 && wanted > 2) return 2;
+    return wanted;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(builder: (context, c) {
+      final n = columnsFor(c.maxWidth, columns);
+      final w = (c.maxWidth - gap * (n - 1)) / n;
+      return Wrap(
+        spacing: gap,
+        runSpacing: gap,
+        children: [for (final child in children) SizedBox(width: w, child: child)],
+      );
+    });
+  }
+}
+
+/// Seçilebilir kutucuk (Raporlar'daki Aylık / Mevsimlik gibi).
+class UiChoiceChip extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final IconData? icon;
+  final ValueChanged<bool>? onSelected;
+
+  const UiChoiceChip({super.key, required this.label, required this.selected, this.icon, this.onSelected});
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = onSelected != null;
+    final fg = selected ? Colors.white : liveTextColor(context).withValues(alpha: enabled ? 1 : 0.45);
+    return Material(
+      color: selected ? kLivePrimary : uiFieldColor(context),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: BorderSide(color: selected ? kLivePrimary : uiBorderColor(context)),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: enabled ? () => onSelected!(!selected) : null,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (selected)
+                const Padding(padding: EdgeInsets.only(right: 8), child: Icon(Icons.check, color: Colors.white, size: 18))
+              else if (icon != null)
+                Padding(padding: const EdgeInsets.only(right: 8), child: Icon(icon, color: fg, size: 18)),
+              Text(label, style: TextStyle(fontSize: kUiFontSize, color: fg)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Geniş yeşil düğme (Raporlar'daki "Raporu Hesapla" gibi).
+class UiPrimaryButton extends StatelessWidget {
+  final String label;
+  final IconData? icon;
+  final VoidCallback? onPressed;
+
+  const UiPrimaryButton({super.key, required this.label, this.icon, this.onPressed});
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: double.infinity,
+      child: ElevatedButton.icon(
+        onPressed: onPressed,
+        icon: icon == null ? const SizedBox.shrink() : Icon(icon, size: 20),
+        label: Text(label, style: const TextStyle(fontSize: kUiFontSize, fontWeight: FontWeight.bold)),
+        style: ElevatedButton.styleFrom(
+          backgroundColor: kLivePrimary,
+          foregroundColor: Colors.white,
+          elevation: 0,
+          padding: const EdgeInsets.symmetric(vertical: 18),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        ),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Anlık sayfa kartları
+// ---------------------------------------------------------------------------
+
 enum LiveState { live, delayed, noData, night, offline, error }
 
-class LiveStatusStrip extends StatefulWidget {
+/// Sistem durumu kutucukları: İnternet, Firebase, Veri Akışı, Offline Mod.
+class LiveStatusCard extends StatefulWidget {
   final LiveState state;
+  final bool isOffline;
   final DateTime? lastDataTime;
   final String? detail;
   final DateTime Function() clock;
 
-  const LiveStatusStrip({super.key, required this.state, required this.lastDataTime, this.detail, required this.clock});
+  const LiveStatusCard({
+    super.key,
+    required this.state,
+    required this.isOffline,
+    required this.lastDataTime,
+    this.detail,
+    required this.clock,
+  });
 
-  static String titleOf(LiveState s) => switch (s) {
-    LiveState.live => 'Canlı',
-    LiveState.delayed => 'Veri gecikiyor',
-    LiveState.noData => 'Cihazdan veri gelmiyor',
-    LiveState.night => 'Gece · üretim yok',
-    LiveState.offline => 'Bağlantı yok',
-    LiveState.error => 'Bağlantı hatası',
-  };
+  /// Veri Akışı kutucuğunun ana metni.
+  static String flowTitle(LiveState s) => switch (s) {
+        LiveState.live => 'Aktif',
+        LiveState.delayed => 'Gecikiyor',
+        LiveState.noData => 'Veri gelmiyor',
+        LiveState.night => 'Gece · üretim yok',
+        LiveState.offline => 'Bağlantı yok',
+        LiveState.error => 'Bağlantı hatası',
+      };
 
-  static Color colorOf(LiveState s) => switch (s) {
-    LiveState.live => kLivePrimary,
-    LiveState.delayed => Colors.orange,
-    LiveState.noData || LiveState.offline || LiveState.error => Colors.red,
-    LiveState.night => const Color(0xFF5C6BC0),
-  };
+  /// Sorun varsa simgenin rengi; yazılar her zaman aynı renktedir.
+  static Color iconColor(bool ok, {bool warn = false}) => ok ? kLivePrimary : (warn ? Colors.orange : Colors.red);
 
   @override
-  State<LiveStatusStrip> createState() => _LiveStatusStripState();
+  State<LiveStatusCard> createState() => _LiveStatusCardState();
 }
 
-class _LiveStatusStripState extends State<LiveStatusStrip> {
+class _LiveStatusCardState extends State<LiveStatusCard> {
   Timer? _timer;
 
   @override
   void initState() {
     super.initState();
-    // "son veri X sn önce" metni akarken yalnızca bu şerit yeniden çizilir
+    // "X sn önce" metni akarken yalnızca bu kart yeniden çizilir
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted) setState(() {});
     });
@@ -79,43 +286,84 @@ class _LiveStatusStripState extends State<LiveStatusStrip> {
 
   @override
   Widget build(BuildContext context) {
-    final color = LiveStatusStrip.colorOf(widget.state);
+    final s = widget.state;
     final last = widget.lastDataTime;
-    final parts = <String>[
-      if (last != null)
-        'son veri ${ChartUtils.relativeTime(last, widget.clock())} (${ChartUtils.formatTimeOnly(last)})',
-      if (widget.detail != null) widget.detail!,
-    ];
+    final hasError = s == LiveState.error;
+    final flowOk = s == LiveState.live || s == LiveState.night;
+    final flow = [
+      LiveStatusCard.flowTitle(s),
+      if (last != null && s != LiveState.offline && s != LiveState.error)
+        ChartUtils.relativeTime(last, widget.clock()),
+    ].join(' · ');
 
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-      decoration: liveCardDecoration(context).copyWith(
-        color: Color.alphaBlend(color.withValues(alpha: 0.08), Theme.of(context).cardColor),
-        borderRadius: BorderRadius.circular(18),
-      ),
-      child: Row(
-        children: [
-          _Dot(color: color, pulse: widget.state == LiveState.live),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text.rich(
-              TextSpan(
-                children: [
-                  TextSpan(
-                    text: LiveStatusStrip.titleOf(widget.state),
-                    style: TextStyle(color: color, fontWeight: FontWeight.w800, fontSize: 15),
-                  ),
-                  if (parts.isNotEmpty)
-                    TextSpan(
-                      text: '  ·  ${parts.join('  ·  ')}',
-                      style: TextStyle(color: liveTextColor(context).withValues(alpha: 0.7), fontSize: 13),
-                    ),
-                ],
-              ),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
+    return UiSectionCard(
+      icon: Icons.monitor_heart_outlined,
+      title: 'Sistem Durumu',
+      children: [
+        Wrap(
+          spacing: 12,
+          runSpacing: 12,
+          children: [
+            _StatusChip(
+              icon: widget.isOffline ? Icons.wifi_off_rounded : Icons.wifi_rounded,
+              iconColor: LiveStatusCard.iconColor(!widget.isOffline),
+              label: 'İnternet',
+              value: widget.isOffline ? 'Bağlı değil' : 'Bağlı',
             ),
+            _StatusChip(
+              icon: hasError ? Icons.cloud_off_outlined : Icons.cloud_done_outlined,
+              iconColor: LiveStatusCard.iconColor(!hasError && !widget.isOffline),
+              label: 'Firebase',
+              value: hasError ? 'Hata' : (widget.isOffline ? 'Kapalı' : 'Aktif'),
+            ),
+            _StatusChip(
+              icon: s == LiveState.night ? Icons.nightlight_round : Icons.sensors_rounded,
+              iconColor: LiveStatusCard.iconColor(flowOk, warn: s == LiveState.delayed),
+              label: 'Veri Akışı',
+              value: flow,
+            ),
+            _StatusChip(
+              icon: Icons.cloud_off_outlined,
+              iconColor: widget.isOffline ? Colors.orange : kLivePrimary,
+              label: 'Offline Mod',
+              value: widget.isOffline ? 'Açık' : 'Kapalı',
+            ),
+          ],
+        ),
+        if (widget.detail != null) ...[
+          const SizedBox(height: 14),
+          Text(widget.detail!, maxLines: 3, overflow: TextOverflow.ellipsis, style: uiText(context)),
+        ],
+      ],
+    );
+  }
+}
+
+class _StatusChip extends StatelessWidget {
+  final IconData icon;
+  final Color iconColor;
+  final String label;
+  final String value;
+
+  const _StatusChip({required this.icon, required this.iconColor, required this.label, required this.value});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      decoration: uiFieldDecoration(context),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, color: iconColor, size: 20),
+          const SizedBox(width: 10),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(label, style: uiText(context)),
+              Text(value, style: uiText(context, bold: true)),
+            ],
           ),
         ],
       ),
@@ -123,140 +371,80 @@ class _LiveStatusStripState extends State<LiveStatusStrip> {
   }
 }
 
-class _Dot extends StatefulWidget {
-  final Color color;
-  final bool pulse;
-  const _Dot({required this.color, required this.pulse});
-
-  @override
-  State<_Dot> createState() => _DotState();
-}
-
-class _DotState extends State<_Dot> with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1600));
-
-  @override
-  void initState() {
-    super.initState();
-    if (widget.pulse) _c.repeat();
-  }
-
-  @override
-  void didUpdateWidget(covariant _Dot old) {
-    super.didUpdateWidget(old);
-    if (widget.pulse && !_c.isAnimating) {
-      _c.repeat();
-    } else if (!widget.pulse && _c.isAnimating) {
-      _c.stop();
-      _c.value = 0;
-    }
-  }
-
-  @override
-  void dispose() {
-    _c.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: 18,
-      height: 18,
-      child: AnimatedBuilder(
-        animation: _c,
-        builder: (context, _) => Stack(
-          alignment: Alignment.center,
-          children: [
-            if (widget.pulse)
-              Container(
-                width: 8 + 10 * _c.value,
-                height: 8 + 10 * _c.value,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: widget.color.withValues(alpha: 0.35 * (1 - _c.value)),
-                ),
-              ),
-            Container(
-              width: 9,
-              height: 9,
-              decoration: BoxDecoration(shape: BoxShape.circle, color: widget.color),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// "↑ +0.12 W · 10 dk" biçiminde değişim etiketi.
-class DeltaLabel extends StatelessWidget {
-  final double? delta;
-  final int decimals;
-  final String unit;
-  final bool colored;
-
-  const DeltaLabel({super.key, required this.delta, required this.decimals, this.unit = '', this.colored = false});
-
-  @override
-  Widget build(BuildContext context) {
-    final d = delta;
-    if (d == null) return const SizedBox.shrink();
-    final rounded = double.parse(d.toStringAsFixed(decimals));
-    final IconData icon;
-    final Color color;
-    if (rounded > 0) {
-      icon = Icons.arrow_upward_rounded;
-      color = colored ? Colors.green.shade600 : _muted;
-    } else if (rounded < 0) {
-      icon = Icons.arrow_downward_rounded;
-      color = colored ? Colors.red.shade400 : _muted;
-    } else {
-      icon = Icons.remove_rounded;
-      color = _muted;
-    }
-    final sign = rounded > 0 ? '+' : '';
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 13, color: color),
-        const SizedBox(width: 2),
-        Text(
-          '$sign${rounded.toStringAsFixed(decimals)}${unit.isEmpty ? '' : ' $unit'} · 10 dk',
-          style: TextStyle(fontSize: 11.5, color: color, fontWeight: FontWeight.w600),
-        ),
-      ],
-    );
-  }
-}
-
-class LiveIconBadge extends StatelessWidget {
+/// Simgeli büyük kart: tek büyük değer ve altında iki küçük bilgi.
+class _HeroCard extends StatelessWidget {
   final IconData icon;
-  const LiveIconBadge(this.icon, {super.key});
+  final String label;
+  final ({double value, int decimals, String unit}) main;
+  final List<(String, String)> subs;
+
+  const _HeroCard({required this.icon, required this.label, required this.main, required this.subs});
 
   @override
   Widget build(BuildContext context) {
-    final bool isDark = Theme.of(context).brightness == Brightness.dark;
+    final text = liveTextColor(context);
     return Container(
-      padding: const EdgeInsets.all(9),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF004D40) : const Color(0xFFE0F2F1),
-        shape: BoxShape.circle,
+      width: double.infinity,
+      padding: const EdgeInsets.all(24),
+      decoration: liveCardDecoration(context),
+      child: Column(
+        children: [
+          Container(
+            width: 52,
+            height: 52,
+            decoration: BoxDecoration(color: kLivePrimary.withValues(alpha: 0.15), shape: BoxShape.circle),
+            child: Icon(icon, color: kLivePrimary, size: 26),
+          ),
+          const SizedBox(height: 14),
+          Text(label, style: uiText(context)),
+          const SizedBox(height: 8),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              AnimatedCounter(
+                value: main.value,
+                decimalPlaces: main.decimals,
+                style: TextStyle(fontSize: 40, fontWeight: FontWeight.bold, color: text, height: 1),
+              ),
+              const SizedBox(width: 6),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 3),
+                child: Text(main.unit, style: TextStyle(fontSize: 18, color: text)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 18),
+          Divider(height: 1, color: uiBorderColor(context)),
+          const SizedBox(height: 14),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final s in subs)
+                Expanded(
+                  child: Column(
+                    children: [
+                      Text(s.$1,
+                          textAlign: TextAlign.center,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: uiText(context)),
+                      const SizedBox(height: 4),
+                      Text(s.$2,
+                          textAlign: TextAlign.center,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: uiText(context, bold: true)),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ],
       ),
-      child: Icon(icon, color: kLivePrimary, size: 20),
     );
   }
 }
-
-Widget liveCardLabel(BuildContext context, String text) => Text(
-  text,
-  style: TextStyle(
-    fontSize: 12,
-    letterSpacing: 0.6,
-    fontWeight: FontWeight.w700,
-    color: liveTextColor(context).withValues(alpha: 0.75),
-  ),
-);
 
 /// Şu anki güç, 10 dakikalık değişimi ve bugünün en yüksek gücü.
 class PowerHeroCard extends StatelessWidget {
@@ -277,60 +465,14 @@ class PowerHeroCard extends StatelessWidget {
       deltaText = '${rounded > 0 ? '+' : ''}${rounded.toStringAsFixed(dq.decimals)} ${dq.unit}';
     }
     final peak = peakWatts == null ? null : livePowerDisplay(peakWatts!);
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: liveCardDecoration(context),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const LiveIconBadge(Icons.bolt_rounded),
-              const SizedBox(width: 12),
-              Expanded(child: liveCardLabel(context, 'ŞU AN ÜRETİLEN GÜÇ')),
-            ],
-          ),
-          const SizedBox(height: 14),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              AnimatedCounter(
-                value: q.value,
-                decimalPlaces: q.decimals,
-                style: const TextStyle(fontSize: 40, fontWeight: FontWeight.w800, color: kLivePrimary, height: 1),
-              ),
-              const SizedBox(width: 6),
-              Padding(
-                padding: const EdgeInsets.only(bottom: 4),
-                child: Text(
-                  q.unit,
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w600,
-                    color: kLivePrimary.withValues(alpha: 0.7),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 18),
-          Row(
-            children: [
-              Expanded(
-                child: LiveSubStat(label: '10 dk değişim', value: deltaText),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: LiveSubStat(
-                  label: 'Bugün en yüksek',
-                  value: peak?.toString() ?? '—',
-                  suffix: peakTime == null ? null : ChartUtils.formatTimeOnly(peakTime!),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
+    final peakText = peak == null
+        ? '—'
+        : (peakTime == null ? peak.toString() : '$peak · ${ChartUtils.formatTimeOnly(peakTime!)}');
+    return _HeroCard(
+      icon: Icons.bolt_rounded,
+      label: 'Üretilen Güç',
+      main: (value: q.value, decimals: q.decimals, unit: q.unit),
+      subs: [('10 dk değişim', deltaText), ('Bugün en yüksek', peakText)],
     );
   }
 }
@@ -352,110 +494,20 @@ class EnergyCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final today = energyDisplay(todayKwh, kwhDecimals: 3);
     final hour = energyDisplay(hourKwh, kwhDecimals: 3);
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: liveCardDecoration(context),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const LiveIconBadge(Icons.energy_savings_leaf_rounded),
-              const SizedBox(width: 12),
-              Expanded(child: liveCardLabel(context, 'BUGÜN ÜRETİLEN ENERJİ')),
-            ],
-          ),
-          const SizedBox(height: 14),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              AnimatedCounter(
-                value: today.value,
-                decimalPlaces: today.decimals,
-                style: const TextStyle(fontSize: 40, fontWeight: FontWeight.w800, color: kLivePrimary, height: 1),
-              ),
-              const SizedBox(width: 6),
-              Padding(
-                padding: const EdgeInsets.only(bottom: 4),
-                child: Text(
-                  today.unit,
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w600,
-                    color: kLivePrimary.withValues(alpha: 0.7),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 18),
-          Row(
-            children: [
-              Expanded(
-                child: LiveSubStat(label: 'Bu saat', value: hour.toString()),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: LiveSubStat(label: 'Bugünkü kazanç', value: formatTl(todayKwh * birimFiyat)),
-              ),
-            ],
-          ),
-        ],
-      ),
+    return _HeroCard(
+      icon: Icons.energy_savings_leaf_outlined,
+      label: 'Bugün Üretilen Enerji',
+      main: (value: today.value, decimals: today.decimals, unit: today.unit),
+      subs: [('Bu saat', hour.toString()), ('Bugünkü kazanç', formatTl(todayKwh * birimFiyat))],
     );
   }
 }
 
-class LiveSubStat extends StatelessWidget {
-  final String label;
-  final String value;
-  final String? suffix;
-  const LiveSubStat({super.key, required this.label, required this.value, this.suffix});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(color: kLivePrimary.withValues(alpha: 0.07), borderRadius: BorderRadius.circular(14)),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 11.5, color: _muted),
-          ),
-          const SizedBox(height: 2),
-          Text.rich(
-            TextSpan(
-              children: [
-                TextSpan(
-                  text: value,
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: liveTextColor(context)),
-                ),
-                if (suffix != null)
-                  TextSpan(
-                    text: '  $suffix',
-                    style: const TextStyle(fontSize: 11.5, color: _muted),
-                  ),
-              ],
-            ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Küçük ölçüm kartı: değer ve 10 dk'lık değişim.
+/// Ortadan hizalı ölçüm kartı: başlık ve değer.
 class MiniMetricCard extends StatelessWidget {
   final String title;
   final String parameter;
   final double value;
-  final double? delta;
   final int decimals;
 
   const MiniMetricCard({
@@ -463,48 +515,28 @@ class MiniMetricCard extends StatelessWidget {
     required this.title,
     required this.parameter,
     required this.value,
-    required this.delta,
     required this.decimals,
   });
 
   @override
   Widget build(BuildContext context) {
     final unit = ChartUtils.getUnit(parameter);
-    final bool compact = MediaQuery.sizeOf(context).width < 600;
+    final text = unit == '%' ? '%${value.toStringAsFixed(decimals)}' : '${value.toStringAsFixed(decimals)} $unit';
     return Container(
       width: double.infinity,
-      padding: compact ? const EdgeInsets.fromLTRB(12, 12, 10, 12) : const EdgeInsets.fromLTRB(16, 14, 14, 14),
-      decoration: liveCardDecoration(context).copyWith(borderRadius: BorderRadius.circular(20)),
+      padding: const EdgeInsets.symmetric(vertical: 26, horizontal: 12),
+      decoration: liveCardDecoration(context),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(
-            title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 12.5, color: _muted, fontWeight: FontWeight.w600),
-          ),
-          const SizedBox(height: 4),
-          SizedBox(
-            height: 30,
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Text(
-                '${value.toStringAsFixed(decimals)} $unit',
-                key: ValueKey('metric_$parameter'),
-                style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: liveTextColor(context)),
-              ),
-            ),
-          ),
-          const SizedBox(height: 4),
-          SizedBox(
-            height: 16,
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: DeltaLabel(delta: delta, decimals: decimals),
+          Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: uiText(context)),
+          const SizedBox(height: 10),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              text,
+              key: ValueKey('metric_$parameter'),
+              style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: liveTextColor(context)),
             ),
           ),
         ],

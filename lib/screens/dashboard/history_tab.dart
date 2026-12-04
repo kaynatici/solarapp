@@ -60,37 +60,16 @@ class HistoryTab extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SizedBox(
-          width: double.infinity,
-          child: Wrap(
-            spacing: 12,
-            runSpacing: 12,
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              HistoryDateBar(
-                selectedDate: day,
-                today: now,
-                firstDate: firstDate,
-                onDateChanged: onDateChanged,
-                onPickDate: onPickDate,
-              ),
-              ElevatedButton.icon(
-                onPressed: onAddChart,
-                icon: const Icon(Icons.add),
-                label: const Text('Yeni Grafik Ekle'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: kLivePrimary,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                ),
-              ),
-            ],
-          ),
+        HistoryDateBar(
+          selectedDate: day,
+          today: now,
+          firstDate: firstDate,
+          onDateChanged: onDateChanged,
+          onPickDate: onPickDate,
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: 24),
         ..._body(context, day, now, isToday),
+        UiPrimaryButton(label: 'Yeni Grafik Ekle', icon: Icons.add, onPressed: onAddChart),
       ],
     );
   }
@@ -102,6 +81,7 @@ class HistoryTab extends StatelessWidget {
           padding: EdgeInsets.all(50.0),
           child: Center(child: CircularProgressIndicator(color: kLivePrimary)),
         ),
+        SizedBox(height: 24),
       ];
     }
     if (errorMessage != null) {
@@ -114,6 +94,7 @@ class HistoryTab extends StatelessWidget {
               ? null
               : TextButton.icon(onPressed: onRetry, icon: const Icon(Icons.refresh), label: const Text('Tekrar dene')),
         ),
+        const SizedBox(height: 24),
       ];
     }
     if (dayData.isEmpty) {
@@ -123,6 +104,7 @@ class HistoryTab extends StatelessWidget {
           color: Colors.grey,
           text: '${formatLongDate(day)} için ölçüm yok.',
         ),
+        const SizedBox(height: 24),
       ];
     }
 
@@ -184,15 +166,13 @@ class _Notice extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       margin: const EdgeInsets.only(bottom: 16),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      decoration: BoxDecoration(color: Colors.orange.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(16)),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      decoration: uiFieldDecoration(context).copyWith(border: Border.all(color: Colors.orange.withValues(alpha: 0.6))),
       child: Row(
         children: [
-          Icon(icon, color: Colors.orange.shade800, size: 20),
+          Icon(icon, color: Colors.orange, size: 20),
           const SizedBox(width: 10),
-          Expanded(
-            child: Text(text, style: TextStyle(fontSize: 13, color: Colors.orange.shade900)),
-          ),
+          Expanded(child: Text(text, style: uiText(context))),
         ],
       ),
     );
@@ -216,11 +196,7 @@ class _MessageCard extends StatelessWidget {
         children: [
           Icon(icon, size: 40, color: color.withValues(alpha: 0.7)),
           const SizedBox(height: 12),
-          Text(
-            text,
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 15, color: liveTextColor(context)),
-          ),
+          Text(text, textAlign: TextAlign.center, style: uiText(context)),
           if (action != null) ...[const SizedBox(height: 12), action!],
         ],
       ),
