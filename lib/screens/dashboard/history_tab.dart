@@ -3,12 +3,11 @@ import 'package:flutter/material.dart';
 import '../../models/chart_config.dart';
 import '../../models/report_constants.dart';
 import '../../models/solar_data.dart';
-import '../../utils/live_stats.dart';
 import '../../widgets/history/history_widgets.dart';
 import '../../widgets/live/live_cards.dart';
 import 'charts_tab.dart';
 
-/// Geçmiş sekmesi: tarih seçimi, günün özeti ve günün grafikleri.
+/// Geçmiş sekmesi: tarih seçimi ve günün grafikleri.
 class HistoryTab extends StatelessWidget {
   final DateTime selectedDate;
   final List<SolarData> dayData;
@@ -18,15 +17,12 @@ class HistoryTab extends StatelessWidget {
   final bool isLoading;
   final String? errorMessage;
   final List<ChartConfig> chartConfigs;
-  final ValueChanged<DateTime> onDateChanged;
   final VoidCallback onPickDate;
   final VoidCallback onAddChart;
   final ValueChanged<int> onRemoveChart;
   final void Function(int index, ChartConfig config) onChartConfigChanged;
   final VoidCallback? onRetry;
-  final double birimFiyat;
   final int intervalMinutes;
-  final DateTime firstDate;
   final DateTime Function()? clock;
 
   const HistoryTab({
@@ -39,15 +35,12 @@ class HistoryTab extends StatelessWidget {
     required this.isLoading,
     required this.errorMessage,
     required this.chartConfigs,
-    required this.onDateChanged,
     required this.onPickDate,
     required this.onAddChart,
     required this.onRemoveChart,
     required this.onChartConfigChanged,
     this.onRetry,
-    this.birimFiyat = kBirimFiyat,
     this.intervalMinutes = kMeasurementIntervalMinutes,
-    required this.firstDate,
     this.clock,
   });
 
@@ -55,26 +48,19 @@ class HistoryTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final now = (clock ?? DateTime.now)();
     final day = DateTime(selectedDate.year, selectedDate.month, selectedDate.day);
-    final bool isToday = day == DateTime(now.year, now.month, now.day);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        HistoryDateBar(
-          selectedDate: day,
-          today: now,
-          firstDate: firstDate,
-          onDateChanged: onDateChanged,
-          onPickDate: onPickDate,
-        ),
+        HistoryDateBar(selectedDate: day, today: now, onPickDate: onPickDate),
         const SizedBox(height: 24),
-        ..._body(context, day, now, isToday),
+        ..._body(context, day),
         UiPrimaryButton(label: 'Yeni Grafik Ekle', icon: Icons.add, onPressed: onAddChart),
       ],
     );
   }
 
-  List<Widget> _body(BuildContext context, DateTime day, DateTime now, bool isToday) {
+  List<Widget> _body(BuildContext context, DateTime day) {
     if (isLoading) {
       return const [
         Padding(
@@ -108,16 +94,6 @@ class HistoryTab extends StatelessWidget {
       ];
     }
 
-    final interval = Duration(minutes: intervalMinutes);
-    final dayEnd = DateTime(day.year, day.month, day.day + 1);
-    final prevStart = DateTime(day.year, day.month, day.day - 1);
-    final summary = DaySummary.of(dayData, day, isToday ? now : dayEnd, expectedInterval: interval);
-    // Bugün için önceki gün, aynı saate kadar kıyaslanır
-    final prevEnd = isToday ? prevStart.add(now.difference(day)) : day;
-    final previous = previousDayData.isEmpty
-        ? null
-        : DaySummary.of(previousDayData, prevStart, prevEnd, expectedInterval: interval);
-
     return [
       if (truncated)
         const _Notice(
@@ -129,8 +105,6 @@ class HistoryTab extends StatelessWidget {
           icon: Icons.cloud_off_rounded,
           text: 'Çevrimdışı: önbellekteki 10 dakikalık ortalamalar gösteriliyor.',
         ),
-      DaySummaryCard(summary: summary, previous: previous, isToday: isToday, birimFiyat: birimFiyat),
-      const SizedBox(height: 24),
       for (final entry in chartConfigs.asMap().entries)
         Padding(
           key: ValueKey(entry.value),

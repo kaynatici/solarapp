@@ -1570,7 +1570,6 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
       isLoading: _history.isLoading,
       errorMessage: _history.errorMessage,
       chartConfigs: _settings.historyChartConfigs,
-      onDateChanged: (d) => _loadHistory(d),
       onPickDate: _selectDate,
       onAddChart: () {
         _settings.addHistoryChart();
@@ -1585,9 +1584,7 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
         _saveSettings();
       },
       onRetry: () => _loadHistory(_history.selectedDate),
-      birimFiyat: _panel.gecerliBirimFiyat,
       intervalMinutes: _panel.olcumAraligiDk > 0 ? _panel.olcumAraligiDk : kMeasurementIntervalMinutes,
-      firstDate: DateTime.now().subtract(HistoryController.kMaxLookback),
     );
   }
 

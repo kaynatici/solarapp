@@ -25,11 +25,23 @@ Color uiFieldColor(BuildContext context) => _isDark(context) ? const Color(0xFF2
 
 Color uiBorderColor(BuildContext context) => _isDark(context) ? Colors.grey.shade800 : Colors.grey.shade300;
 
-TextStyle uiText(BuildContext context, {bool bold = false}) => TextStyle(
-      fontSize: kUiFontSize,
-      color: liveTextColor(context),
-      fontWeight: bold ? FontWeight.bold : FontWeight.normal,
-    );
+/// Anlık sayfadaki kart yazılarının rengi (teal; koyu temada okunur tonu).
+Color liveAccentColor(BuildContext context) => _isDark(context) ? const Color(0xFF4DB6AC) : const Color(0xFF00796B);
+
+/// Sistem durumu kutucuklarının durumu: çalışıyor (teal), uyarı (turuncu), sorun (kırmızı).
+enum UiStatus { ok, warn, bad }
+
+Color uiStatusColor(BuildContext context, UiStatus s) => switch (s) {
+  UiStatus.ok => liveAccentColor(context),
+  UiStatus.warn => _isDark(context) ? Colors.orange.shade300 : Colors.orange.shade800,
+  UiStatus.bad => _isDark(context) ? Colors.red.shade300 : Colors.red.shade700,
+};
+
+TextStyle uiText(BuildContext context, {bool bold = false, Color? color}) => TextStyle(
+  fontSize: kUiFontSize,
+  color: color ?? liveTextColor(context),
+  fontWeight: bold ? FontWeight.bold : FontWeight.normal,
+);
 
 BoxDecoration liveCardDecoration(BuildContext context) {
   return BoxDecoration(
@@ -46,10 +58,10 @@ BoxDecoration liveCardDecoration(BuildContext context) {
 }
 
 BoxDecoration uiFieldDecoration(BuildContext context) => BoxDecoration(
-      color: uiFieldColor(context),
-      borderRadius: BorderRadius.circular(14),
-      border: Border.all(color: uiBorderColor(context)),
-    );
+  color: uiFieldColor(context),
+  borderRadius: BorderRadius.circular(14),
+  border: Border.all(color: uiBorderColor(context)),
+);
 
 /// Başlıklı kart: solda yeşil simge, kalın başlık, isteğe bağlı sağ öğe.
 class UiSectionCard extends StatelessWidget {
@@ -58,7 +70,17 @@ class UiSectionCard extends StatelessWidget {
   final Widget? trailing;
   final List<Widget> children;
 
-  const UiSectionCard({super.key, required this.icon, required this.title, this.trailing, required this.children});
+  /// Başlık rengi; verilmezse sayfanın ortak yazı rengi.
+  final Color? textColor;
+
+  const UiSectionCard({
+    super.key,
+    required this.icon,
+    required this.title,
+    this.trailing,
+    required this.children,
+    this.textColor,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -74,7 +96,12 @@ class UiSectionCard extends StatelessWidget {
               Icon(icon, color: kLivePrimary, size: 24),
               const SizedBox(width: 10),
               Expanded(
-                child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: uiText(context, bold: true)),
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: uiText(context, bold: true, color: textColor),
+                ),
               ),
               ?trailing,
             ],
@@ -94,14 +121,22 @@ class UiField extends StatelessWidget {
   final String? detail;
   final IconData? icon;
 
-  const UiField({super.key, required this.label, required this.value, this.detail, this.icon});
+  /// Yazı rengi; verilmezse sayfanın ortak yazı rengi.
+  final Color? color;
+
+  const UiField({super.key, required this.label, required this.value, this.detail, this.icon, this.color});
 
   @override
   Widget build(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: uiText(context)),
+        Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: uiText(context, color: color),
+        ),
         const SizedBox(height: 8),
         Container(
           width: double.infinity,
@@ -114,10 +149,20 @@ class UiField extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(value, maxLines: 1, overflow: TextOverflow.ellipsis, style: uiText(context, bold: true)),
+                    Text(
+                      value,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: uiText(context, bold: true, color: color),
+                    ),
                     if (detail != null) ...[
                       const SizedBox(height: 2),
-                      Text(detail!, maxLines: 2, overflow: TextOverflow.ellipsis, style: uiText(context)),
+                      Text(
+                        detail!,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: uiText(context, color: color),
+                      ),
                     ],
                   ],
                 ),
@@ -146,15 +191,17 @@ class UiGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(builder: (context, c) {
-      final n = columnsFor(c.maxWidth, columns);
-      final w = (c.maxWidth - gap * (n - 1)) / n;
-      return Wrap(
-        spacing: gap,
-        runSpacing: gap,
-        children: [for (final child in children) SizedBox(width: w, child: child)],
-      );
-    });
+    return LayoutBuilder(
+      builder: (context, c) {
+        final n = columnsFor(c.maxWidth, columns);
+        final w = (c.maxWidth - gap * (n - 1)) / n;
+        return Wrap(
+          spacing: gap,
+          runSpacing: gap,
+          children: [for (final child in children) SizedBox(width: w, child: child)],
+        );
+      },
+    );
   }
 }
 
@@ -186,10 +233,19 @@ class UiChoiceChip extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               if (selected)
-                const Padding(padding: EdgeInsets.only(right: 8), child: Icon(Icons.check, color: Colors.white, size: 18))
+                const Padding(
+                  padding: EdgeInsets.only(right: 8),
+                  child: Icon(Icons.check, color: Colors.white, size: 18),
+                )
               else if (icon != null)
-                Padding(padding: const EdgeInsets.only(right: 8), child: Icon(icon, color: fg, size: 18)),
-              Text(label, style: TextStyle(fontSize: kUiFontSize, color: fg)),
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: Icon(icon, color: fg, size: 18),
+                ),
+              Text(
+                label,
+                style: TextStyle(fontSize: kUiFontSize, color: fg),
+              ),
             ],
           ),
         ),
@@ -213,7 +269,10 @@ class UiPrimaryButton extends StatelessWidget {
       child: ElevatedButton.icon(
         onPressed: onPressed,
         icon: icon == null ? const SizedBox.shrink() : Icon(icon, size: 20),
-        label: Text(label, style: const TextStyle(fontSize: kUiFontSize, fontWeight: FontWeight.bold)),
+        label: Text(
+          label,
+          style: const TextStyle(fontSize: kUiFontSize, fontWeight: FontWeight.bold),
+        ),
         style: ElevatedButton.styleFrom(
           backgroundColor: kLivePrimary,
           foregroundColor: Colors.white,
@@ -251,16 +310,20 @@ class LiveStatusCard extends StatefulWidget {
 
   /// Veri Akışı kutucuğunun ana metni.
   static String flowTitle(LiveState s) => switch (s) {
-        LiveState.live => 'Aktif',
-        LiveState.delayed => 'Gecikiyor',
-        LiveState.noData => 'Veri gelmiyor',
-        LiveState.night => 'Gece · üretim yok',
-        LiveState.offline => 'Bağlantı yok',
-        LiveState.error => 'Bağlantı hatası',
-      };
+    LiveState.live => 'Aktif',
+    LiveState.delayed => 'Gecikiyor',
+    LiveState.noData => 'Veri gelmiyor',
+    LiveState.night => 'Gece · üretim yok',
+    LiveState.offline => 'Bağlantı yok',
+    LiveState.error => 'Bağlantı hatası',
+  };
 
-  /// Sorun varsa simgenin rengi; yazılar her zaman aynı renktedir.
-  static Color iconColor(bool ok, {bool warn = false}) => ok ? kLivePrimary : (warn ? Colors.orange : Colors.red);
+  /// Veri Akışı kutucuğunun durumu.
+  static UiStatus flowStatus(LiveState s) => switch (s) {
+    LiveState.live || LiveState.night => UiStatus.ok,
+    LiveState.delayed => UiStatus.warn,
+    LiveState.noData || LiveState.offline || LiveState.error => UiStatus.bad,
+  };
 
   @override
   State<LiveStatusCard> createState() => _LiveStatusCardState();
@@ -289,16 +352,15 @@ class _LiveStatusCardState extends State<LiveStatusCard> {
     final s = widget.state;
     final last = widget.lastDataTime;
     final hasError = s == LiveState.error;
-    final flowOk = s == LiveState.live || s == LiveState.night;
     final flow = [
       LiveStatusCard.flowTitle(s),
-      if (last != null && s != LiveState.offline && s != LiveState.error)
-        ChartUtils.relativeTime(last, widget.clock()),
+      if (last != null && s != LiveState.offline && s != LiveState.error) ChartUtils.relativeTime(last, widget.clock()),
     ].join(' · ');
 
     return UiSectionCard(
       icon: Icons.monitor_heart_outlined,
       title: 'Sistem Durumu',
+      textColor: liveAccentColor(context),
       children: [
         Wrap(
           spacing: 12,
@@ -306,25 +368,25 @@ class _LiveStatusCardState extends State<LiveStatusCard> {
           children: [
             _StatusChip(
               icon: widget.isOffline ? Icons.wifi_off_rounded : Icons.wifi_rounded,
-              iconColor: LiveStatusCard.iconColor(!widget.isOffline),
+              status: widget.isOffline ? UiStatus.bad : UiStatus.ok,
               label: 'İnternet',
               value: widget.isOffline ? 'Bağlı değil' : 'Bağlı',
             ),
             _StatusChip(
               icon: hasError ? Icons.cloud_off_outlined : Icons.cloud_done_outlined,
-              iconColor: LiveStatusCard.iconColor(!hasError && !widget.isOffline),
+              status: hasError ? UiStatus.bad : (widget.isOffline ? UiStatus.warn : UiStatus.ok),
               label: 'Firebase',
               value: hasError ? 'Hata' : (widget.isOffline ? 'Kapalı' : 'Aktif'),
             ),
             _StatusChip(
               icon: s == LiveState.night ? Icons.nightlight_round : Icons.sensors_rounded,
-              iconColor: LiveStatusCard.iconColor(flowOk, warn: s == LiveState.delayed),
+              status: LiveStatusCard.flowStatus(s),
               label: 'Veri Akışı',
               value: flow,
             ),
             _StatusChip(
               icon: Icons.cloud_off_outlined,
-              iconColor: widget.isOffline ? Colors.orange : kLivePrimary,
+              status: widget.isOffline ? UiStatus.warn : UiStatus.ok,
               label: 'Offline Mod',
               value: widget.isOffline ? 'Açık' : 'Kapalı',
             ),
@@ -332,37 +394,49 @@ class _LiveStatusCardState extends State<LiveStatusCard> {
         ),
         if (widget.detail != null) ...[
           const SizedBox(height: 14),
-          Text(widget.detail!, maxLines: 3, overflow: TextOverflow.ellipsis, style: uiText(context)),
+          Text(
+            widget.detail!,
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+            style: uiText(context, color: uiStatusColor(context, UiStatus.bad)),
+          ),
         ],
       ],
     );
   }
 }
 
+/// Durum kutucuğu: yazı, simge, çerçeve ve zemin duruma göre renklenir.
 class _StatusChip extends StatelessWidget {
   final IconData icon;
-  final Color iconColor;
+  final UiStatus status;
   final String label;
   final String value;
 
-  const _StatusChip({required this.icon, required this.iconColor, required this.label, required this.value});
+  const _StatusChip({required this.icon, required this.status, required this.label, required this.value});
 
   @override
   Widget build(BuildContext context) {
+    final c = uiStatusColor(context, status);
     return Container(
+      key: ValueKey('status_${label}_${status.name}'),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      decoration: uiFieldDecoration(context),
+      decoration: BoxDecoration(
+        color: c.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: c.withValues(alpha: 0.55)),
+      ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, color: iconColor, size: 20),
+          Icon(icon, color: c, size: 20),
           const SizedBox(width: 10),
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(label, style: uiText(context)),
-              Text(value, style: uiText(context, bold: true)),
+              Text(label, style: uiText(context, color: c)),
+              Text(value, style: uiText(context, bold: true, color: c)),
             ],
           ),
         ],
@@ -382,7 +456,7 @@ class _HeroCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final text = liveTextColor(context);
+    final text = liveAccentColor(context);
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(24),
@@ -396,7 +470,7 @@ class _HeroCard extends StatelessWidget {
             child: Icon(icon, color: kLivePrimary, size: 26),
           ),
           const SizedBox(height: 14),
-          Text(label, style: uiText(context)),
+          Text(label, style: uiText(context, color: text)),
           const SizedBox(height: 8),
           Row(
             mainAxisSize: MainAxisSize.min,
@@ -424,17 +498,21 @@ class _HeroCard extends StatelessWidget {
                 Expanded(
                   child: Column(
                     children: [
-                      Text(s.$1,
-                          textAlign: TextAlign.center,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: uiText(context)),
+                      Text(
+                        s.$1,
+                        textAlign: TextAlign.center,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: uiText(context, color: text),
+                      ),
                       const SizedBox(height: 4),
-                      Text(s.$2,
-                          textAlign: TextAlign.center,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: uiText(context, bold: true)),
+                      Text(
+                        s.$2,
+                        textAlign: TextAlign.center,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: uiText(context, bold: true, color: text),
+                      ),
                     ],
                   ),
                 ),
@@ -529,14 +607,19 @@ class MiniMetricCard extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: uiText(context)),
+          Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: uiText(context, color: liveAccentColor(context)),
+          ),
           const SizedBox(height: 10),
           FittedBox(
             fit: BoxFit.scaleDown,
             child: Text(
               text,
               key: ValueKey('metric_$parameter'),
-              style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: liveTextColor(context)),
+              style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: liveAccentColor(context)),
             ),
           ),
         ],
