@@ -371,6 +371,14 @@ class LiveSeriesService extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Dışarıda saptanan bağlantı durumunu işler. Firestore, internet kopunca
+  /// dinleyiciye yeni olay göndermediğinden durum buradan bildirilir.
+  void setConnected(bool connected) {
+    if (_disposed || _isConnected == connected) return;
+    _isConnected = connected;
+    notifyListeners();
+  }
+
   /// Yalnızca canlı dinleyici aboneliğini iptal eder. Tampona ve listener'lara dokunmaz.
   void stopListening() {
     _liveSubscription?.cancel();

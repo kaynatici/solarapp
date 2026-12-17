@@ -348,37 +348,38 @@ class FcmService {
     await repository.removeFcmToken(user.uid, token);
   }
 
+  /// Çıkışta her adım en fazla bu kadar beklenir; bir adım zaman aşımına
+  /// uğrarsa bağlantı yok sayılır ve kalanlar [logoutOfflineStepTimeout] bekler.
+  static const Duration logoutStepTimeout = Duration(seconds: 4);
+  static const Duration logoutOfflineStepTimeout = Duration(seconds: 1);
+
   /// Çıkış sırasında varsa devam eden FCM kurulumunu bekler, ardından token'ı
   /// Firestore'dan ve cihazdan siler, eski topic aboneliğinden çıkar.
+  ///
+  /// Firestore yazmaları internet yokken tamamlanmaz; bu yüzden adımlar süreyle
+  /// sınırlıdır ve hiçbir hata çıkışı engellemez.
   Future<void> unsubscribeAndDeleteToken() async {
-    if (_ongoingSetup != null) {
+    var limit = logoutStepTimeout;
+    Future<void> step(String name, Future<void> Function() action) async {
       try {
-        await _ongoingSetup;
-      } catch (_) {
-        // Kurulum hatası yutulur; çıkış işlemi devam eder.
-      }
-    }
-    // Token Firestore'dan, cihazdaki token silinmeden ÖNCE kaldırılmalıdır.
-    try {
-      await (_tokenRemover ?? _removeTokenFromFirestore)();
-    } catch (e) {
-      debugPrint("FCM token Firestore'dan silinemedi (yutuldu): $e");
-    }
-    if (!kIsWeb) {
-      try {
-        if (_topicUnsubscriber != null) {
-          await _topicUnsubscriber(legacyTopic);
-        } else {
-          await FirebaseMessaging.instance.unsubscribeFromTopic(legacyTopic);
-        }
-        if (_tokenDeleter != null) {
-          await _tokenDeleter();
-        } else {
-          await FirebaseMessaging.instance.deleteToken();
-        }
+        await action().timeout(limit);
+      } on TimeoutException {
+        limit = logoutOfflineStepTimeout;
+        debugPrint('Çıkış adımı zaman aşımına uğradı: $name');
       } catch (e) {
-        debugPrint("Topic/token çıkış hatası (yutuldu): $e");
+        debugPrint('Çıkış adımı başarısız (yutuldu): $name: $e');
       }
     }
+
+    final setup = _ongoingSetup;
+    if (setup != null) await step('FCM kurulumu', () => setup);
+    // Token Firestore'dan, cihazdaki token silinmeden ÖNCE kaldırılmalıdır.
+    await step('Firestore token silme', _tokenRemover ?? _removeTokenFromFirestore);
+    if (kIsWeb) return;
+    await step(
+      'topic aboneliği',
+      () => (_topicUnsubscriber ?? FirebaseMessaging.instance.unsubscribeFromTopic)(legacyTopic),
+    );
+    await step('cihaz token silme', () => (_tokenDeleter ?? FirebaseMessaging.instance.deleteToken)());
   }
 }
