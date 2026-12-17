@@ -86,7 +86,7 @@ void main() {
     });
 
     test('Birim fiyat değişince eski sonuç temizlenir', () {
-      final c = make();
+      final c = make(now: DateTime(2026, 4, 10));
       int count = 0;
       c.addListener(() => count++);
       c.birimFiyat = c.birimFiyat;
