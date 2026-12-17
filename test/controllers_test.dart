@@ -85,6 +85,17 @@ void main() {
       expect(saved, isEmpty);
     });
 
+    test('Birim fiyat değişince eski sonuç temizlenir', () {
+      final c = make();
+      int count = 0;
+      c.addListener(() => count++);
+      c.birimFiyat = c.birimFiyat;
+      expect(count, 0);
+      c.birimFiyat = 4.2;
+      expect(c.birimFiyat, 4.2);
+      expect(count, 1);
+    });
+
     test('Gelecek dönem için hesaplama yapılmaz', () async {
       final c = make(now: DateTime(2025, 4, 10));
       c.setMonth(5);

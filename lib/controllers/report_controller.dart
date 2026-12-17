@@ -31,22 +31,33 @@ class ReportController extends ChangeNotifier {
   final DailySummaryLoader loadSummaries;
   final RawRangeLoader Function({required int maxRecords}) rawLoaderFactory;
   final DailySummarySaver? saveSummary;
-  final double birimFiyat;
+  double _birimFiyat;
   final DateTime Function() _clock;
 
   ReportController({
     required this.loadSummaries,
     required this.rawLoaderFactory,
     this.saveSummary,
-    required this.birimFiyat,
+    required double birimFiyat,
     DateTime Function()? clock,
-  }) : _clock = clock ?? DateTime.now {
+  })  : _birimFiyat = birimFiyat,
+        _clock = clock ?? DateTime.now {
     final now = _clock();
     _year = now.year;
     _month = now.month;
     _season = ReportService.getCurrentSeason(now);
     _excelStart = now;
     _excelEnd = now;
+  }
+
+  double get birimFiyat => _birimFiyat;
+
+  /// Fiyat değişince eski fiyatla hesaplanmış sonuç temizlenir.
+  set birimFiyat(double value) {
+    if (value == _birimFiyat) return;
+    _birimFiyat = value;
+    _clearResult();
+    notifyListeners();
   }
 
   // ---- Dönem seçimi ----
