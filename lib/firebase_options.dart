@@ -23,20 +23,11 @@ class DefaultFirebaseOptions {
       case TargetPlatform.android:
         return android;
       case TargetPlatform.iOS:
-        throw UnsupportedError(
-          'DefaultFirebaseOptions have not been configured for ios - '
-          'you can reconfigure this by running the FlutterFire CLI again.',
-        );
+        return ios;
       case TargetPlatform.macOS:
-        throw UnsupportedError(
-          'DefaultFirebaseOptions have not been configured for macos - '
-          'you can reconfigure this by running the FlutterFire CLI again.',
-        );
+        return macos;
       case TargetPlatform.windows:
-        throw UnsupportedError(
-          'DefaultFirebaseOptions have not been configured for windows - '
-          'you can reconfigure this by running the FlutterFire CLI again.',
-        );
+        return windows;
       case TargetPlatform.linux:
         throw UnsupportedError(
           'DefaultFirebaseOptions have not been configured for linux - '
@@ -50,23 +41,47 @@ class DefaultFirebaseOptions {
   }
 
   static const FirebaseOptions web = FirebaseOptions(
-    apiKey: 'AIzaSyBEcN-QrwauYCK3YLR4TzcAdxaO6GZ6Nvc',
-    appId: '1:420492631738:web:207c46948441d98ac0ac83',
-    messagingSenderId: '420492631738',
-    projectId: 'gunesproje2',
-    authDomain: 'gunesproje2.firebaseapp.com',
-    databaseURL: 'https://gunesproje2-default-rtdb.europe-west1.firebasedatabase.app',
-    storageBucket: 'gunesproje2.firebasestorage.app',
-    measurementId: 'G-T0D8HJBF2Y',
+    apiKey: 'AIzaSyBMSlTf9r4R5KTloC2NQ1oqTE9vrta3VVc',
+    appId: '1:259883387965:web:1d8cd2fe773c6f3dbbae54',
+    messagingSenderId: '259883387965',
+    projectId: 'solar-6422e',
+    authDomain: 'solar-6422e.firebaseapp.com',
+    storageBucket: 'solar-6422e.firebasestorage.app',
+    measurementId: 'G-41N5HNHJPL',
   );
 
   static const FirebaseOptions android = FirebaseOptions(
-    apiKey: 'AIzaSyBZ4a-Relerwtas48rDcziCHhR9B7WLiB8',
-    appId: '1:420492631738:android:04cb05d1efb03493c0ac83',
-    messagingSenderId: '420492631738',
-    projectId: 'gunesproje2',
-    databaseURL: 'https://gunesproje2-default-rtdb.europe-west1.firebasedatabase.app',
-    storageBucket: 'gunesproje2.firebasestorage.app',
+    apiKey: 'AIzaSyCOlmWnYC_-b3JydbtVUWuoxdIxMWXHy0U',
+    appId: '1:259883387965:android:a91b61ea5684f432bbae54',
+    messagingSenderId: '259883387965',
+    projectId: 'solar-6422e',
+    storageBucket: 'solar-6422e.firebasestorage.app',
+  );
+  static const FirebaseOptions macos = FirebaseOptions(
+    apiKey: 'AIzaSyCYXP1uSNyxO3VkaRRGWcLsqixcpYFKrsg',
+    appId: '1:259883387965:ios:ed42385b14170a66bbae54',
+    messagingSenderId: '259883387965',
+    projectId: 'solar-6422e',
+    storageBucket: 'solar-6422e.firebasestorage.app',
+    iosBundleId: 'com.example.solarApp',
   );
 
+  static const FirebaseOptions ios = FirebaseOptions(
+    apiKey: 'AIzaSyCYXP1uSNyxO3VkaRRGWcLsqixcpYFKrsg',
+    appId: '1:259883387965:ios:ed42385b14170a66bbae54',
+    messagingSenderId: '259883387965',
+    projectId: 'solar-6422e',
+    storageBucket: 'solar-6422e.firebasestorage.app',
+    iosBundleId: 'com.example.solarApp',
+  );
+
+  static const FirebaseOptions windows = FirebaseOptions(
+    apiKey: 'AIzaSyBMSlTf9r4R5KTloC2NQ1oqTE9vrta3VVc',
+    appId: '1:259883387965:web:3eff4cf1775d799fbbae54',
+    messagingSenderId: '259883387965',
+    projectId: 'solar-6422e',
+    authDomain: 'solar-6422e.firebaseapp.com',
+    storageBucket: 'solar-6422e.firebasestorage.app',
+    measurementId: 'G-XCZJBNCJHK',
+  );
 }
