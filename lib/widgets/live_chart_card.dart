@@ -391,15 +391,15 @@ class _LiveChartCardState extends State<LiveChartCard> with SingleTickerProvider
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (y1Val != null) ...[
+            if (latest != null) ...[
               Text(
                 '${widget.config.y1Parameter}: ',
                 style: TextStyle(fontSize: 13, color: kSubText, fontWeight: FontWeight.w600),
               ),
               _animatedValue(
-                ChartUtils.quantity(y1Val, widget.config.y1Parameter).toString(),
+                y1Val == null ? 'Veri yok' : ChartUtils.quantity(y1Val, widget.config.y1Parameter).toString(),
                 widget.config.y1Color,
-                latest?.time,
+                latest.time,
               ),
               if (y1Diff != null && y1Change != null) ...[
                 const SizedBox(width: 4),
@@ -418,16 +418,16 @@ class _LiveChartCardState extends State<LiveChartCard> with SingleTickerProvider
                 ),
               ],
             ],
-            if (hasY2 && y2Val != null) ...[
+            if (hasY2 && latest != null) ...[
               const SizedBox(width: 14),
               Text(
                 '${widget.config.y2Parameter}: ',
                 style: TextStyle(fontSize: 13, color: kSubText, fontWeight: FontWeight.w600),
               ),
               _animatedValue(
-                ChartUtils.quantity(y2Val, widget.config.y2Parameter!).toString(),
+                y2Val == null ? 'Veri yok' : ChartUtils.quantity(y2Val, widget.config.y2Parameter!).toString(),
                 widget.config.y2Color ?? Colors.blue,
-                latest?.time,
+                latest.time,
               ),
               if (y2Diff != null && y2Change != null) ...[
                 const SizedBox(width: 4),
@@ -577,6 +577,19 @@ class _LiveChartCardState extends State<LiveChartCard> with SingleTickerProvider
       );
     }
 
+    // Seçilen sensörlerin hiçbiri bu aralıkta veri göndermediyse boş eksen çizme
+    final y2 = widget.config.y2Parameter;
+    final params = [widget.config.y1Parameter, if (y2 != null && y2 != 'Yok') y2];
+    if (!dataList.any((d) => params.any((p) => ChartUtils.getValue(d, p) != null))) {
+      return Center(
+        child: Text(
+          '${params.join(' ve ')} sensöründen veri gelmiyor',
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 13, color: kSubText, fontWeight: FontWeight.w600),
+        ),
+      );
+    }
+
     return LineChart(
       _generateLineChartData(dataList, isDark),
       duration: const Duration(milliseconds: 300),
@@ -596,12 +609,15 @@ class _LiveChartCardState extends State<LiveChartCard> with SingleTickerProvider
     List<double> xRaw = [];
 
     for (final d in dataList) {
-      y1Raw.add(ChartUtils.getValue(d, widget.config.y1Parameter));
+      final y1 = ChartUtils.getValue(d, widget.config.y1Parameter);
+      if (y1 != null) y1Raw.add(y1);
       if (hasY2) {
-        y2Raw.add(ChartUtils.getValue(d, widget.config.y2Parameter!));
+        final y2 = ChartUtils.getValue(d, widget.config.y2Parameter!);
+        if (y2 != null) y2Raw.add(y2);
       }
       if (!isTimeX) {
-        xRaw.add(ChartUtils.getValue(d, widget.config.xParameter));
+        final x = ChartUtils.getValue(d, widget.config.xParameter);
+        if (x != null) xRaw.add(x);
       }
     }
 
@@ -724,15 +740,17 @@ class _LiveChartCardState extends State<LiveChartCard> with SingleTickerProvider
 
     for (int i = 0; i < dataList.length; i++) {
       final d = dataList[i];
-      final double rawY1 = ChartUtils.getValue(d, widget.config.y1Parameter);
-      final double y1Val = widget.config.isNormalized
+      final double? rawY1 = ChartUtils.getValue(d, widget.config.y1Parameter);
+      final double? y1Val = rawY1 != null && widget.config.isNormalized
           ? ChartUtils.normalizeValue(rawY1, y1Min, y1Max)
           : rawY1;
 
       double? y2Val;
       if (hasY2) {
-        final double rawY2 = ChartUtils.getValue(d, widget.config.y2Parameter!);
-        y2Val = widget.config.isNormalized
+        final double? rawY2 = ChartUtils.getValue(d, widget.config.y2Parameter!);
+        y2Val = rawY2 == null
+            ? null
+            : widget.config.isNormalized
             ? ChartUtils.normalizeValue(rawY2, y2Min, y2Max)
             : (dualAxis ? toLeft(rawY2) : rawY2);
       }
@@ -740,20 +758,21 @@ class _LiveChartCardState extends State<LiveChartCard> with SingleTickerProvider
       if (isTimeX) {
         // Beklenen aralığın 2.5 katından uzun bir süre veri gelmediyse çizgiyi kes
         if (prevTime != null && SolarSeriesBuffer.isGap(prevTime, d.time)) {
-          y1Spots.add(FlSpot.nullSpot);
-          if (hasY2) y2Spots.add(FlSpot.nullSpot);
+          ChartUtils.addSpot(y1Spots, null, null, breakLine: true);
+          if (hasY2) ChartUtils.addSpot(y2Spots, null, null, breakLine: true);
         }
 
         final double xVal = d.time.millisecondsSinceEpoch.toDouble();
-        y1Spots.add(FlSpot(xVal, y1Val));
-        if (hasY2 && y2Val != null) {
-          y2Spots.add(FlSpot(xVal, y2Val));
-        }
+        ChartUtils.addSpot(y1Spots, xVal, y1Val, breakLine: true);
+        if (hasY2) ChartUtils.addSpot(y2Spots, xVal, y2Val, breakLine: true);
         prevTime = d.time;
       } else {
-        final double xVal = ChartUtils.getValue(d, widget.config.xParameter);
-        lastY1Spot = FlSpot(xVal, y1Val);
-        y1Spots.add(lastY1Spot);
+        final double? xVal = ChartUtils.getValue(d, widget.config.xParameter);
+        if (xVal == null) continue;
+        if (y1Val != null) {
+          lastY1Spot = FlSpot(xVal, y1Val);
+          y1Spots.add(lastY1Spot);
+        }
         if (hasY2 && y2Val != null) {
           lastY2Spot = FlSpot(xVal, y2Val);
           y2Spots.add(lastY2Spot);

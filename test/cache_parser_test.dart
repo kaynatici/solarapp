@@ -83,19 +83,21 @@ void main() {
       expect(parseCachedHistory('<xml>not json</xml>'), isEmpty);
     });
 
-    test('Eksik alanlı kayıt: çökmeksizin varsayılan değerlerle (0.0) doldurulur', () {
+    test('Eksik alanlı kayıt: çökmeksizin okunur; eksik sensör null, akım/gerilim 0.0 olur', () {
       final partialJson = jsonEncode([
         {'zaman_damgasi': 1718451045000}
       ]);
       final result = parseCachedHistory(partialJson);
       expect(result.length, equals(1));
       expect(result[0].time.millisecondsSinceEpoch, equals(1718451045000));
-      expect(result[0].ortamSicaklik, equals(0.0));
-      expect(result[0].ortamNem, equals(0.0));
-      expect(result[0].panelSicaklik, equals(0.0));
+      expect(result[0].ortamSicaklik, isNull);
+      expect(result[0].ortamNem, isNull);
+      expect(result[0].panelSicaklik, isNull);
       expect(result[0].akim, equals(0.0));
       expect(result[0].gerilim, equals(0.0));
-      expect(result[0].isinim, equals(0.0));
+      expect(result[0].isinim, isNull);
+      // Önbelleğe yazılıp okununca da eksik kalır
+      expect(parseCachedHistory(encodeCachedHistory(result)).single.isinim, isNull);
       expect(result[0].rawGuc, isNull);
     });
 
