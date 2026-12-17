@@ -47,6 +47,7 @@ class _AuthGateState extends State<AuthGate> {
   String? _errorMessage;
 
   List<Panel> _userPanels = const [];
+  List<String> _pendingPanels = const [];
   Panel? _selectedPanel;
   FcmService? _sessionFcmService;
 
@@ -143,7 +144,7 @@ class _AuthGateState extends State<AuthGate> {
           if (widget.userDocCreator != null) {
             await widget.userDocCreator!(widget.user.uid, profile);
           } else {
-            await _firestore.collection('kullanicilar').doc(widget.user.uid).set(profile);
+            await _firestore.collection('kullanicilar').doc(widget.user.uid).set(profile, SetOptions(merge: true));
           }
         } catch (e) {
           debugPrint("İlk kullanıcı belgesi oluşturma hatası (yutuldu): $e");
@@ -200,7 +201,18 @@ class _AuthGateState extends State<AuthGate> {
 
       // Kullanıcının hiç paneli yoksa "Bağlı Cihaz Yok" ekranı gösterilir
       if (panels.isEmpty) {
+        List<String> pending = const [];
+        final requested = data?['bekleyenPaneller'];
+        if (requested is List && requested.isNotEmpty) {
+          try {
+            pending = await _panelRepo.fetchPendingPanels(widget.user.uid, requested.map((e) => '$e').toList());
+          } catch (e) {
+            debugPrint('Bekleyen istekler okunamadı: $e');
+          }
+          if (!mounted || gen != _checkGen) return;
+        }
         setState(() {
+          _pendingPanels = pending;
           _isAuthorized = false;
           _userPanels = const [];
           _selectedPanel = null;
@@ -291,6 +303,7 @@ class _AuthGateState extends State<AuthGate> {
         fcmService: _sessionFcmService,
         onAddDevice: _addDevice,
         onSaveBirimFiyat: _saveBirimFiyat,
+        role: _selectedPanel!.eskiYol ? PanelRole.sahip : _selectedPanel!.roleOf(widget.user.uid),
         onPanelChanged: (newPanel) async {
           final prefs = await SharedPreferences.getInstance();
           await _panelRepo.setSelectedPanelId(prefs, newPanel.id);
@@ -307,6 +320,7 @@ class _AuthGateState extends State<AuthGate> {
       email: _displayName,
       onRecheck: _checkAuthorization,
       onAddDevice: _addDevice,
+      pendingPanels: _pendingPanels,
       onLogout: () => FirebaseAuth.instance.signOut(),
     );
   }

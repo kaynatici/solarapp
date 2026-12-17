@@ -27,6 +27,18 @@ class PanelRepository {
     return snapshot.docs.map((doc) => Panel.fromFirestore(doc)).toList();
   }
 
+  /// [ids] panellerinden, kullanıcının isteği hâlâ duranları döner (sahip
+  /// reddettiyse istek belgesi silinmiştir).
+  Future<List<String>> fetchPendingPanels(String uid, List<String> ids) async {
+    final docs = await Future.wait([
+      for (final id in ids) _db.collection('paneller').doc(id).collection('uyelikler').doc(uid).get(),
+    ]);
+    return [
+      for (var i = 0; i < ids.length; i++)
+        if (docs[i].exists) ids[i],
+    ];
+  }
+
   /// Panelin elektrik birim fiyatını (TL/kWh) kaydeder; tüm üyeler aynı fiyatı görür.
   ///
   /// Sunucu onayladıysa true; bağlantı yoksa false döner ve Firestore kaydı

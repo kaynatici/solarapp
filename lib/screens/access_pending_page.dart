@@ -11,6 +11,9 @@ class AccessPendingPage extends StatelessWidget {
   final String? errorMessage;
   final bool isChecking;
 
+  /// Sahibin onayını bekleyen panellerin kimlikleri.
+  final List<String> pendingPanels;
+
   /// Verilirse "Cihaz Ekle" butonu gösterilir.
   final VoidCallback? onAddDevice;
 
@@ -22,6 +25,7 @@ class AccessPendingPage extends StatelessWidget {
     this.errorMessage,
     this.isChecking = false,
     this.onAddDevice,
+    this.pendingPanels = const [],
   });
 
   @override
@@ -134,15 +138,15 @@ class AccessPendingPage extends StatelessWidget {
                             color: isDark ? const Color(0xFF3E2E07) : const Color(0xFFFFF8E1),
                             shape: BoxShape.circle,
                           ),
-                          child: const Icon(
-                            Icons.developer_board_rounded,
-                            color: Color(0xFFF57F17),
+                          child: Icon(
+                            pendingPanels.isEmpty ? Icons.developer_board_rounded : Icons.hourglass_top_rounded,
+                            color: const Color(0xFFF57F17),
                             size: 54,
                           ),
                         ),
                         const SizedBox(height: 24),
                         Text(
-                          'Bağlı Cihaz Yok',
+                          pendingPanels.isEmpty ? 'Bağlı Cihaz Yok' : 'Onay Bekleniyor',
                           style: TextStyle(
                             fontSize: 22,
                             fontWeight: FontWeight.w800,
@@ -186,7 +190,9 @@ class AccessPendingPage extends StatelessWidget {
                           const SizedBox(height: 16),
                         ],
                         Text(
-                          'Hesabınıza bağlı bir panel bulunamadı. Cihaz ID ve eşleştirme kodunuzla cihaz ekleyebilirsiniz.',
+                          pendingPanels.isEmpty
+                              ? 'Hesabınıza bağlı bir panel bulunamadı. Cihaz ID ve eşleştirme kodunuzla cihaz ekleyebilirsiniz.'
+                              : '${pendingPanels.join(', ')} için isteğiniz gönderildi. Panelin sahibi onaylayınca verileri görebilirsiniz.',
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             color: isDark ? Colors.grey[300] : const Color(0xFF455A64),

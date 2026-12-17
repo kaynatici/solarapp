@@ -32,6 +32,9 @@ class ReportsTab extends StatelessWidget {
   final String? excelErrorMessage;
   final DateTime? now;
 
+  /// false ise (izleyici) rapor ekranda gösterilmez; düğme dönemin PDF'ini indirir.
+  final bool canCalculate;
+
   final ValueChanged<String> onReportTypeChanged;
   final ValueChanged<String> onYearChanged;
   final ValueChanged<String> onMonthChanged;
@@ -62,6 +65,7 @@ class ReportsTab extends StatelessWidget {
     required this.isExportingExcel,
     required this.excelErrorMessage,
     this.now,
+    this.canCalculate = true,
     required this.onReportTypeChanged,
     required this.onYearChanged,
     required this.onMonthChanged,
@@ -100,7 +104,7 @@ class ReportsTab extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Rapor Kapsamı Seçin',
+                canCalculate ? 'Rapor Kapsamı Seçin' : 'PDF Raporu İndir',
                 style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: kTextDark),
               ),
               const SizedBox(height: 16),
@@ -190,7 +194,10 @@ class ReportsTab extends StatelessWidget {
                     alignment: Alignment.center,
                     child: isCalculatingReport
                         ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                        : const Text('Raporu Hesapla', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.white)),
+                        : Text(
+                            canCalculate ? 'Raporu Hesapla' : 'PDF Olarak İndir',
+                            style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white),
+                          ),
                   ),
                 ),
               ),
@@ -224,7 +231,7 @@ class ReportsTab extends StatelessWidget {
             ),
           ),
         
-        if (totalEnergyReport > 0 || totalPowerReport > 0) ...[
+        if (canCalculate && (totalEnergyReport > 0 || totalPowerReport > 0)) ...[
           if (reportLimitReached)
             Padding(
               padding: const EdgeInsets.only(bottom: 20),

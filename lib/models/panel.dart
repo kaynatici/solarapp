@@ -2,6 +2,34 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'report_constants.dart' show kBirimFiyat, kPanelLatitude, kPanelLongitude;
 import 'solar_data.dart' show parseZdToDateTime;
 
+/// Kullanıcının bir paneldeki yetkisi (`paneller/{id}.roller[uid]`).
+enum PanelRole {
+  sahip('Sahip', 'Her şeyi yapar, kullanıcıları ve rolleri yönetir'),
+  yonetici('Yönetici', 'Verileri görür, rapor hesaplar ve panel ayarlarını değiştirir'),
+  izleyici('İzleyici', 'Verileri görür, Excel ve PDF indirir');
+
+  final String label;
+  final String description;
+  const PanelRole(this.label, this.description);
+
+  /// Birim fiyat, kalibrasyon ve özet kayıtlarını değiştirebilir mi?
+  bool get canEdit => this != izleyici;
+
+  /// Ekranda rapor hesaplayabilir mi?
+  bool get canCalculateReports => this != izleyici;
+
+  /// Güvenlik kurallarındaki `rolu` ile aynı: `roller` alanı olmayan eski
+  /// panellerde ilk üye sahip, diğerleri izleyicidir.
+  static PanelRole of(String? uid, {required List<String> uyeUidler, Map<String, String>? roller}) {
+    if (uid == null || !uyeUidler.contains(uid)) return izleyici;
+    if (roller == null) return uyeUidler.first == uid ? sahip : izleyici;
+    return values.asNameMap()[roller[uid]] ?? izleyici;
+  }
+
+  static Map<String, String>? parseMap(Object? json) =>
+      json is Map ? json.map((k, v) => MapEntry(k.toString(), v.toString())) : null;
+}
+
 /// Çoklu panel desteği için Firestore `paneller/{panelId}` veri modeli.
 class Panel {
   final String id;
@@ -11,6 +39,7 @@ class Panel {
   final double birimFiyat;
   final int olcumAraligiDk;
   final List<String> uyeUidler;
+  final Map<String, String>? roller;
   final DateTime? olusturmaTarihi;
   final bool eskiYol;
 
@@ -22,6 +51,7 @@ class Panel {
     required this.birimFiyat,
     required this.olcumAraligiDk,
     required this.uyeUidler,
+    this.roller,
     this.olusturmaTarihi,
     this.eskiYol = false,
   });
@@ -46,6 +76,7 @@ class Panel {
               ?.map((e) => e.toString())
               .toList() ??
           const [],
+      roller: PanelRole.parseMap(json['roller']),
       olusturmaTarihi: parseZdToDateTime(json['olusturmaTarihi']),
       eskiYol: json['eskiYol'] == true,
     );
@@ -58,6 +89,7 @@ class Panel {
         'birimFiyat': birimFiyat,
         'olcumAraligiDk': olcumAraligiDk,
         'uyeUidler': uyeUidler,
+        if (roller != null) 'roller': roller,
         if (olusturmaTarihi != null)
           'olusturmaTarihi': Timestamp.fromDate(olusturmaTarihi!),
         'eskiYol': eskiYol,
@@ -72,6 +104,7 @@ class Panel {
         'birimFiyat': birimFiyat,
         'olcumAraligiDk': olcumAraligiDk,
         'uyeUidler': uyeUidler,
+        if (roller != null) 'roller': roller,
         if (olusturmaTarihi != null)
           'olusturmaTarihi': olusturmaTarihi!.millisecondsSinceEpoch,
         'eskiYol': eskiYol,
@@ -96,11 +129,14 @@ class Panel {
         birimFiyat: value,
         olcumAraligiDk: olcumAraligiDk,
         uyeUidler: uyeUidler,
+        roller: roller,
         olusturmaTarihi: olusturmaTarihi,
         eskiYol: eskiYol,
       );
 
   bool get _hasLocation => enlem != 0 || boylam != 0;
+
+  PanelRole roleOf(String? uid) => PanelRole.of(uid, uyeUidler: uyeUidler, roller: roller);
 
   bool isMember(String? uid) => uid != null && uyeUidler.contains(uid);
 

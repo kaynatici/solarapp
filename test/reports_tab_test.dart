@@ -25,6 +25,7 @@ void main() {
       bool isExportingExcel = false,
       String? excelErrorMessage,
       DateTime? now,
+      bool canCalculate = true,
       ValueChanged<String>? onReportTypeChanged,
       ValueChanged<String>? onYearChanged,
       ValueChanged<String>? onMonthChanged,
@@ -55,6 +56,7 @@ void main() {
               isExportingExcel: isExportingExcel,
               excelErrorMessage: excelErrorMessage,
               now: now ?? fixedNow,
+              canCalculate: canCalculate,
               onReportTypeChanged: onReportTypeChanged ?? (_) {},
               onYearChanged: onYearChanged ?? (_) {},
               onMonthChanged: onMonthChanged ?? (_) {},
@@ -111,6 +113,26 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text(SeasonType.yaz), findsWidgets);
       expect(find.text(SeasonType.sonbahar), findsWidgets);
+    });
+
+    testWidgets('İzleyici rapor sonucunu görmez, düğme PDF indirir', (tester) async {
+      tester.view.physicalSize = const Size(1200, 3000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      bool tapped = false;
+      await tester.pumpWidget(createWidgetUnderTest(
+        canCalculate: false,
+        totalPowerReport: 250,
+        totalEnergyReport: 12,
+        onCalculate: () => tapped = true,
+      ));
+      expect(find.text('Raporu Hesapla'), findsNothing);
+      expect(find.text('TOPLAM ENERJİ'), findsNothing);
+      expect(find.text('Excel Olarak İndir'), findsOneWidget);
+      await tester.tap(find.text('PDF Olarak İndir'));
+      await tester.pumpAndSettle();
+      expect(tapped, isTrue);
     });
 
     // Senaryo 2: Hesaplanıyor durumunda buton devre dışı / spinner

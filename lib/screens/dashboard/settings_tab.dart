@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../models/panel.dart';
+
 /// Ayarlar sekmesi widget'ı.
 /// UI durumunu tutmaz (StatelessWidget); tüm durum ve callback'ler ana sayfadan beslenir.
 class SettingsTab extends StatelessWidget {
@@ -30,6 +32,13 @@ class SettingsTab extends StatelessWidget {
   final String birimFiyatStr;
   final VoidCallback? onEditBirimFiyat;
 
+  /// Kullanıcının bu paneldeki rolü; null ise yetki bölümü gösterilmez.
+  final PanelRole? role;
+
+  /// Yalnızca sahipte dolu: kullanıcı yönetimi ekranını açar.
+  final VoidCallback? onManageMembers;
+  final int pendingMemberCount;
+
   const SettingsTab({
     super.key,
     required this.isDark,
@@ -51,6 +60,9 @@ class SettingsTab extends StatelessWidget {
     this.onAddDevice,
     this.birimFiyatStr = '',
     this.onEditBirimFiyat,
+    this.role,
+    this.onManageMembers,
+    this.pendingMemberCount = 0,
   });
 
   @override
@@ -133,6 +145,33 @@ class SettingsTab extends StatelessWidget {
             ),
           ],
         ),
+
+        if (role != null)
+          _buildSettingsSection(
+            context: context,
+            title: 'Kullanıcılar ve Yetkiler',
+            icon: Icons.admin_panel_settings_outlined,
+            isDark: isDark,
+            children: [
+              ListTile(
+                title: Text('Rolünüz: ${role!.label}', style: TextStyle(color: kTextDark, fontWeight: FontWeight.bold)),
+                subtitle: Text(role!.description, style: TextStyle(color: kSubText)),
+              ),
+              if (onManageMembers != null) ...[
+                const Divider(height: 1, indent: 16, endIndent: 16),
+                ListTile(
+                  leading: const Icon(Icons.group_outlined, color: kPrimary),
+                  title: Text('Kullanıcıları Yönet', style: TextStyle(color: kTextDark, fontWeight: FontWeight.bold)),
+                  subtitle: Text(
+                    pendingMemberCount == 0 ? 'Rol verin veya kullanıcı çıkarın' : '$pendingMemberCount istek onay bekliyor',
+                    style: TextStyle(color: pendingMemberCount == 0 ? kSubText : Colors.orange.shade800),
+                  ),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: onManageMembers,
+                ),
+              ],
+            ],
+          ),
 
         if (onEditBirimFiyat != null)
           _buildSettingsSection(
