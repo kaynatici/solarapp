@@ -618,6 +618,27 @@ void main() {
       expect(tokenDeleted, isTrue);
     });
 
+    testWidgets('İnternet yokken hiç tamamlanmayan adımlar çıkışı en fazla 7 saniye bekletir', (tester) async {
+      Future<void> asla() => Completer<void>().future;
+      final fcmService = FcmService(
+        repository: MockSolarRepository(),
+        setupHandler: asla,
+        tokenRemover: asla,
+        topicUnsubscriber: (_) => asla(),
+        tokenDeleter: asla,
+      );
+      unawaited(fcmService.setupFCM());
+      bool done = false;
+      unawaited(fcmService.unsubscribeAndDeleteToken().then((_) => done = true));
+
+      await tester.pump(const Duration(seconds: 3));
+      expect(done, isFalse);
+      for (int i = 0; i < 4; i++) {
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(done, isTrue);
+    });
+
     test('Firestore token silme hatası çıkışı engellemez', () async {
       bool tokenDeleted = false;
       final fcmService = FcmService(

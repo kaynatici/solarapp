@@ -82,6 +82,10 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
   // Çevrimdışı Mod Durumu
   bool isOffline = false;
   Timer? _connectivityTimer;
+
+  /// Anlık kesintide ekran titremesin: art arda bu kadar başarısız kontrolde çevrimdışı sayılır.
+  static const int _offlineAfterFailures = 2;
+  int _failedChecks = 0;
   StreamSubscription<QuerySnapshot>? _saatlikSubscription;
   StreamSubscription<QuerySnapshot>? _bildirimlerSubscription;
 
@@ -235,6 +239,7 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
   }
 
   Future<void> _logout() async {
+    _showSnack('Çıkış yapılıyor...');
     try {
       // Bu sayfanın Firestore dinleyicilerini durdur
       _saatlikSubscription?.cancel();
@@ -339,7 +344,7 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
   Future<void> _initialLoad() async {
     bool hasInternet = await _checkInternet();
     if (!mounted) return;
-    setState(() => isOffline = !hasInternet);
+    _setOffline(!hasInternet);
     if (hasInternet && _isFirebaseEnabled) {
       await _repository.detectTimestampType();
       if (!mounted) return;
@@ -351,14 +356,27 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
     }
   }
 
+  /// Bağlantı durumunu hem sayfaya hem canlı servise (grafik rozeti) işler.
+  void _setOffline(bool offline) {
+    _failedChecks = 0;
+    setState(() => isOffline = offline);
+    _liveSeriesService.setConnected(!offline);
+  }
+
   Future<void> _checkInternetConnection() async {
-    // Firestore zaten sunucuya bağlıysa gereksiz DNS sorgusu yapma
-    if (!isOffline) return;
+    // Arka planda işletim sistemi ağı kısabilir; yanlış "çevrimdışı" üretmesin
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    if (lifecycle != null && lifecycle != AppLifecycleState.resumed) return;
 
     bool hasInternet = await _checkInternet();
     if (!mounted) return;
-    if (hasInternet && isOffline) {
-      setState(() => isOffline = false);
+    if (!hasInternet) {
+      if (!isOffline && ++_failedChecks >= _offlineAfterFailures) _setOffline(true);
+      return;
+    }
+    _failedChecks = 0;
+    if (isOffline) {
+      _setOffline(false);
       // Bağlantı geri geldiğinde tüm dinleyicileri baştan yıkıp kurmak yerine,
       // Firestore'un kendi otomatik gRPC yeniden bağlantısını koruyoruz.
       // Sadece başlatılmamış olan abonelikleri kuruyoruz:
@@ -378,7 +396,7 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
     });
     bool hasInternet = await _checkInternet();
     if (!mounted) return;
-    setState(() => isOffline = !hasInternet);
+    _setOffline(!hasInternet);
     if (hasInternet) {
       await _repository.detectTimestampType();
       if (!mounted) return;
@@ -695,9 +713,8 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
       final bool isDataDelayed = isDataStale(latestData, now,
           latitude: _panel.konumEnlem, longitude: _panel.konumBoylam);
 
-      final bool showWaitingScreen = isOffline || 
-                                    errorMessage != null || 
-                                    history.isEmpty;
+      // Çevrimdışıyken eldeki son veriler, durum kartında "Bağlı değil" ile gösterilir
+      final bool showWaitingScreen = errorMessage != null || history.isEmpty;
 
       if (isLoading) {
         return const Padding(
