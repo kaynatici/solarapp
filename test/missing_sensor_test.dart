@@ -53,7 +53,7 @@ void main() {
   test('Geçmiş grafiği: eksik ölçümde çizgi kesilir, 0 çizilmez', () {
     LineChartData build(List<SolarData> data) => buildHistoryChartData(
           data: data,
-          config: ChartConfig(id: 'a', title: 'T', xParameter: 'Zaman', y1Parameter: 'Işınım', y1Color: Colors.teal),
+          config: ChartConfig(xParameter: 'Zaman', y1Parameter: 'Işınım', y1Color: Colors.teal),
           day: _day,
           isDark: false,
         );
