@@ -374,6 +374,12 @@ class _LiveChartCardState extends State<LiveChartCard> with SingleTickerProvider
     final y2Val = (hasY2 && latest != null) ? ChartUtils.getValue(latest, widget.config.y2Parameter!) : null;
     final y2Prev = (hasY2 && prev != null) ? ChartUtils.getValue(prev, widget.config.y2Parameter!) : null;
     final y2Diff = (y2Val != null && y2Prev != null) ? (y2Val - y2Prev) : null;
+    final y1Change = (y1Val != null && y1Diff != null)
+        ? ChartUtils.changeText(y1Diff, y1Val, widget.config.y1Parameter)
+        : null;
+    final y2Change = (y2Val != null && y2Diff != null)
+        ? ChartUtils.changeText(y2Diff, y2Val, widget.config.y2Parameter!)
+        : null;
 
     return Wrap(
       alignment: WrapAlignment.spaceBetween,
@@ -391,11 +397,11 @@ class _LiveChartCardState extends State<LiveChartCard> with SingleTickerProvider
                 style: TextStyle(fontSize: 13, color: kSubText, fontWeight: FontWeight.w600),
               ),
               _animatedValue(
-                '${ChartUtils.formatValue(y1Val)} ${ChartUtils.getUnit(widget.config.y1Parameter)}',
+                ChartUtils.quantity(y1Val, widget.config.y1Parameter).toString(),
                 widget.config.y1Color,
                 latest?.time,
               ),
-              if (y1Diff != null && _isVisibleChange(y1Diff, y1Val)) ...[
+              if (y1Diff != null && y1Change != null) ...[
                 const SizedBox(width: 4),
                 Icon(
                   y1Diff >= 0 ? Icons.arrow_drop_up_rounded : Icons.arrow_drop_down_rounded,
@@ -403,7 +409,7 @@ class _LiveChartCardState extends State<LiveChartCard> with SingleTickerProvider
                   size: 20,
                 ),
                 Text(
-                  '${y1Diff >= 0 ? '+' : ''}${y1Diff.toStringAsFixed(ChartUtils.decimalsFor(y1Val))}',
+                  y1Change,
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.bold,
@@ -419,11 +425,11 @@ class _LiveChartCardState extends State<LiveChartCard> with SingleTickerProvider
                 style: TextStyle(fontSize: 13, color: kSubText, fontWeight: FontWeight.w600),
               ),
               _animatedValue(
-                '${ChartUtils.formatValue(y2Val)} ${ChartUtils.getUnit(widget.config.y2Parameter!)}',
+                ChartUtils.quantity(y2Val, widget.config.y2Parameter!).toString(),
                 widget.config.y2Color ?? Colors.blue,
                 latest?.time,
               ),
-              if (y2Diff != null && _isVisibleChange(y2Diff, y2Val)) ...[
+              if (y2Diff != null && y2Change != null) ...[
                 const SizedBox(width: 4),
                 Icon(
                   y2Diff >= 0 ? Icons.arrow_drop_up_rounded : Icons.arrow_drop_down_rounded,
@@ -431,7 +437,7 @@ class _LiveChartCardState extends State<LiveChartCard> with SingleTickerProvider
                   size: 20,
                 ),
                 Text(
-                  '${y2Diff >= 0 ? '+' : ''}${y2Diff.toStringAsFixed(ChartUtils.decimalsFor(y2Val))}',
+                  y2Change,
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.bold,
@@ -466,12 +472,6 @@ class _LiveChartCardState extends State<LiveChartCard> with SingleTickerProvider
         style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: color),
       ),
     );
-  }
-
-  /// Değişim gösterilen ondalık hassasiyetinde görünür mü?
-  static bool _isVisibleChange(double diff, double value) {
-    final step = 1 / math.pow(10, ChartUtils.decimalsFor(value));
-    return diff.abs() >= step;
   }
 
   Widget _buildWindowSelector(bool isDark, Color kPrimary) {
@@ -767,7 +767,6 @@ class _LiveChartCardState extends State<LiveChartCard> with SingleTickerProvider
     }
 
     final double yInterval = axisStep;
-    final int yDecimals = widget.config.isNormalized ? 1 : ChartUtils.decimalsForStep(yInterval);
 
     // Son ölçüm noktası vurgulanır
     final double? lastX = isTimeX && dataList.isNotEmpty
@@ -823,14 +822,13 @@ class _LiveChartCardState extends State<LiveChartCard> with SingleTickerProvider
               if (!spot.x.isNaN && !spot.y.isNaN) {
                 bool isY1 = spot.barIndex == 0;
                 String param = isY1 ? widget.config.y1Parameter : (widget.config.y2Parameter ?? '');
-                String unit = ChartUtils.getUnit(param);
 
                 String xStr = '';
                 if (isTimeX) {
                   final dt = DateTime.fromMillisecondsSinceEpoch(spot.x.round());
                   xStr = ChartUtils.formatTimeOnly(dt);
                 } else {
-                  xStr = '${spot.x.toStringAsFixed(1)} ${ChartUtils.getUnit(widget.config.xParameter)}';
+                  xStr = ChartUtils.quantity(spot.x, widget.config.xParameter).toString();
                 }
 
                 double displayVal = (dualAxis && !isY1) ? toRight(spot.y) : spot.y;
@@ -839,7 +837,7 @@ class _LiveChartCardState extends State<LiveChartCard> with SingleTickerProvider
                   displayVal = isY1 ? (norm * (y1Max - y1Min) + y1Min) : (norm * (y2Max - y2Min) + y2Min);
                 }
 
-                String tooltipText = '$xStr\n$param: ${ChartUtils.formatValue(displayVal)} $unit';
+                String tooltipText = '$xStr\n$param: ${ChartUtils.quantity(displayVal, param)}';
                 if (widget.config.isNormalized) {
                   tooltipText += '\nNormalize: ${spot.y.toStringAsFixed(2)}';
                 }
@@ -877,9 +875,13 @@ class _LiveChartCardState extends State<LiveChartCard> with SingleTickerProvider
               if (value < minY || value > maxY) return const SizedBox.shrink();
               return Padding(
                 padding: const EdgeInsets.only(left: 6.0),
-                child: Text(
-                  toRight(value).toStringAsFixed(ChartUtils.decimalsForStep(y2Step)),
-                  style: TextStyle(fontSize: 10, color: widget.config.y2Color ?? Colors.blue),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    ChartUtils.axisLabel(toRight(value),
+                        step: y2Step, maxAbs: y2AxisMax, parameter: widget.config.y2Parameter!),
+                    style: TextStyle(fontSize: 10, color: widget.config.y2Color ?? Colors.blue),
+                  ),
                 ),
               );
             },
@@ -894,9 +896,17 @@ class _LiveChartCardState extends State<LiveChartCard> with SingleTickerProvider
               if (value < minY || value > maxY) return const SizedBox.shrink();
               return Padding(
                 padding: const EdgeInsets.only(right: 6.0),
-                child: Text(
-                  value.toStringAsFixed(yDecimals),
-                  style: TextStyle(fontSize: 10, color: dualAxis ? widget.config.y1Color : axisTextColor),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    widget.config.isNormalized
+                        ? value.toStringAsFixed(1)
+                        : ChartUtils.axisLabel(value,
+                            step: yInterval,
+                            maxAbs: math.max(minY.abs(), maxY.abs()),
+                            parameter: widget.config.y1Parameter),
+                    style: TextStyle(fontSize: 10, color: dualAxis ? widget.config.y1Color : axisTextColor),
+                  ),
                 ),
               );
             },
@@ -923,7 +933,10 @@ class _LiveChartCardState extends State<LiveChartCard> with SingleTickerProvider
               return Padding(
                 padding: const EdgeInsets.only(top: 6.0),
                 child: Text(
-                  value.toStringAsFixed(ChartUtils.decimalsForStep(xInterval)),
+                  ChartUtils.axisLabel(value,
+                      step: xInterval,
+                      maxAbs: math.max(minX.abs(), maxX.abs()),
+                      parameter: widget.config.xParameter),
                   style: TextStyle(fontSize: 10, color: axisTextColor),
                 ),
               );

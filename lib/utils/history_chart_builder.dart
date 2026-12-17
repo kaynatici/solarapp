@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 
@@ -201,8 +203,6 @@ LineChartData buildHistoryChartData({
     return '${(totalMin ~/ 60).toString().padLeft(2, '0')}:${(totalMin % 60).toString().padLeft(2, '0')}';
   }
 
-  final int yDecimals = normalized ? 1 : ChartUtils.decimalsForStep(step);
-
   return LineChartData(
     lineTouchData: LineTouchData(
       handleBuiltInTouches: true,
@@ -221,10 +221,10 @@ LineChartData buildHistoryChartData({
           }
           final xStr = isTime
               ? (role == 'cmp' ? 'Dün ${hhmm(spot.x)}' : hhmm(spot.x))
-              : '${ChartUtils.formatValue(spot.x)} ${ChartUtils.getUnit(config.xParameter)}';
+              : ChartUtils.quantity(spot.x, config.xParameter).toString();
           final color = role == 'y2' ? c2 : (role == 'cmp' ? c1.withValues(alpha: 0.7) : c1);
           return LineTooltipItem(
-            '$xStr\n$param: ${ChartUtils.formatValue(val)} ${ChartUtils.getUnit(param)}',
+            '$xStr\n$param: ${ChartUtils.quantity(val, param)}',
             TextStyle(color: color, fontWeight: FontWeight.bold, fontSize: 12),
           );
         }).toList(),
@@ -249,8 +249,13 @@ LineChartData buildHistoryChartData({
             if (value < minY || value > maxY) return const SizedBox.shrink();
             return Padding(
               padding: const EdgeInsets.only(left: 6),
-              child: Text(toRight(value).toStringAsFixed(ChartUtils.decimalsForStep(y2Step)),
-                  style: TextStyle(fontSize: 11, color: axisTextColor)),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  ChartUtils.axisLabel(toRight(value), step: y2Step, maxAbs: y2Max, parameter: config.y2Parameter!),
+                  style: TextStyle(fontSize: 11, color: axisTextColor),
+                ),
+              ),
             );
           },
         ),
@@ -264,8 +269,16 @@ LineChartData buildHistoryChartData({
             if (value < minY || value > maxY) return const SizedBox.shrink();
             return Padding(
               padding: const EdgeInsets.only(right: 6),
-              child: Text(value.toStringAsFixed(yDecimals),
-                  style: TextStyle(fontSize: 11, color: axisTextColor)),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  normalized
+                      ? value.toStringAsFixed(1)
+                      : ChartUtils.axisLabel(value,
+                          step: step, maxAbs: math.max(minY.abs(), maxY.abs()), parameter: config.y1Parameter),
+                  style: TextStyle(fontSize: 11, color: axisTextColor),
+                ),
+              ),
             );
           },
         ),
@@ -277,7 +290,10 @@ LineChartData buildHistoryChartData({
           interval: xStep,
           getTitlesWidget: (value, meta) {
             if (isTime && (value <= 0 || value >= 24)) return const SizedBox.shrink();
-            final text = isTime ? hhmm(value) : value.toStringAsFixed(ChartUtils.decimalsForStep(xStep));
+            final text = isTime
+                ? hhmm(value)
+                : ChartUtils.axisLabel(value,
+                    step: xStep, maxAbs: math.max(minX.abs(), maxX.abs()), parameter: config.xParameter);
             return Padding(
               padding: const EdgeInsets.only(top: 6),
               child: Text(text, style: TextStyle(fontSize: 11, color: axisTextColor)),

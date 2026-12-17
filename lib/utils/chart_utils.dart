@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../models/report_constants.dart';
 import '../models/solar_data.dart';
+import 'unit_format.dart';
 
 class ChartUtils {
   static const List<String> xAxisOptions = [
@@ -135,6 +136,35 @@ class ChartUtils {
   /// Değeri büyüklüğüne göre okunur sayıda ondalıkla yazar
   /// (küçük paneller için 0,123 A; büyükler için 1234 W).
   static String formatValue(double v) => v.toStringAsFixed(decimalsFor(v));
+
+  /// Çok küçük değerleri mV, mA, mW olarak gösterilen büyüklükler.
+  static bool isElectrical(String parameter) =>
+      parameter == 'Gerilim' || parameter == 'Akım' || parameter == 'Güç';
+
+  /// [v] değerinin [parameter] için gösterileceği ölçek, birim ve ondalık sayısı.
+  static DisplayQuantity quantity(double v, String parameter) {
+    final unit = getUnit(parameter);
+    return isElectrical(parameter)
+        ? milliDisplay(v, unit, decimalsFor(v))
+        : DisplayQuantity(v, unit, decimalsFor(v));
+  }
+
+  /// Son değere ([value]) göre değişim metni; değerle aynı ölçekte yazılır.
+  /// Değişim bu hassasiyette görünmüyorsa null döner.
+  static String? changeText(double diff, double value, String parameter) {
+    final decimals = quantity(value, parameter).decimals;
+    final scaled = isElectrical(parameter) && usesMilli(value) ? diff * 1000 : diff;
+    if (scaled.abs() < 1 / math.pow(10, decimals)) return null;
+    return '${scaled >= 0 ? '+' : ''}${scaled.toStringAsFixed(decimals)}';
+  }
+
+  /// Eksen etiketi. Eksenin tamamı küçükse ([maxAbs]) etiketler mV, mA, mW yazılır.
+  static String axisLabel(double v, {required double step, required double maxAbs, required String parameter}) {
+    if (isElectrical(parameter) && usesMilli(maxAbs)) {
+      return '${(v * 1000).toStringAsFixed(decimalsForStep(step * 1000))} m${getUnit(parameter)}';
+    }
+    return v.toStringAsFixed(decimalsForStep(step));
+  }
 
   static int decimalsFor(double v) {
     final a = v.abs();
