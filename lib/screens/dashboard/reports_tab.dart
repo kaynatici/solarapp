@@ -274,8 +274,8 @@ class ReportsTab extends StatelessWidget {
                     delay: const Duration(milliseconds: 100),
                     child: BigStatCard(
                       label: 'ORTALAMA GÜÇ',
-                      numericValue: totalPowerReport,
-                      unit: 'W',
+                      numericValue: powerDisplay(totalPowerReport).value,
+                      unit: powerDisplay(totalPowerReport).unit,
                       icon: Icons.bolt_rounded,
                       color: kPrimary,
                       decimalPlaces: powerDisplay(totalPowerReport).decimals,
@@ -319,8 +319,8 @@ class ReportsTab extends StatelessWidget {
                   delay: const Duration(milliseconds: 100),
                   child: BigStatCard(
                     label: 'ORTALAMA GÜÇ',
-                    numericValue: totalPowerReport,
-                    unit: 'W',
+                    numericValue: powerDisplay(totalPowerReport).value,
+                    unit: powerDisplay(totalPowerReport).unit,
                     icon: Icons.bolt_rounded,
                     color: kPrimary,
                     decimalPlaces: powerDisplay(totalPowerReport).decimals,

@@ -200,13 +200,12 @@ class HistoryChartCard extends StatelessWidget {
       sum += v;
       if (v > ChartUtils.getValue(maxD, config.y1Parameter)) maxD = d;
     }
-    final unit = ChartUtils.getUnit(config.y1Parameter);
     final avg = sum / data.length;
     final maxV = ChartUtils.getValue(maxD, config.y1Parameter);
     String fmt(double v) {
       // Güç, özet kartı ve Anlık sayfasıyla aynı biçimde gösterilir.
       if (config.y1Parameter == 'Güç') return livePowerDisplay(v).toString();
-      return '${ChartUtils.formatValue(v)} $unit';
+      return ChartUtils.quantity(v, config.y1Parameter).toString();
     }
 
     return '${config.y1Parameter} ortalama ${fmt(avg)} · '

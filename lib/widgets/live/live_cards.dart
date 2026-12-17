@@ -432,7 +432,11 @@ class MiniMetricCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final unit = ChartUtils.getUnit(parameter);
-    final text = unit == '%' ? '%${value.toStringAsFixed(decimals)}' : '${value.toStringAsFixed(decimals)} $unit';
+    final text = unit == '%'
+        ? '%${value.toStringAsFixed(decimals)}'
+        : ChartUtils.isElectrical(parameter)
+            ? milliDisplay(value, unit, decimals).toString()
+            : '${value.toStringAsFixed(decimals)} $unit';
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(vertical: 26, horizontal: 12),

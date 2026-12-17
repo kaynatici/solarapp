@@ -224,6 +224,18 @@ void mainEksen() {
       expect(ChartUtils.decimalsForStep(200), 0);
     });
 
+    test('Küçük akım, gerilim ve güç grafikte mA, mV, mW yazılır', () {
+      expect(ChartUtils.quantity(0.0002, 'Akım').toString(), '0.20 mA');
+      expect(ChartUtils.quantity(4.77, 'Gerilim').toString(), '4.77 V');
+      expect(ChartUtils.quantity(0.05, 'Işınım').toString(), '0.050 W/m²');
+      expect(ChartUtils.axisLabel(0.0002, step: 0.0001, maxAbs: 0.0005, parameter: 'Akım'), '0.2 mA');
+      expect(ChartUtils.axisLabel(0.04, step: 0.02, maxAbs: 0.06, parameter: 'Gerilim'), '40 mV');
+      expect(ChartUtils.axisLabel(0, step: 0.5, maxAbs: 2, parameter: 'Güç'), '0.0');
+      expect(ChartUtils.changeText(0.0001, 0.0003, 'Akım'), '+0.10');
+      expect(ChartUtils.changeText(-0.1, 4.77, 'Gerilim'), '-0.10');
+      expect(ChartUtils.changeText(0.001, 4.77, 'Gerilim'), isNull);
+    });
+
     test('formatValue büyüklüğe göre ondalık seçer', () {
       expect(ChartUtils.formatValue(0.1234), '0.123');
       expect(ChartUtils.formatValue(1.234), '1.23');

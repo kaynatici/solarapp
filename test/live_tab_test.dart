@@ -92,6 +92,12 @@ void main() {
       expect(find.text('3.00 TL'), findsOneWidget);
     });
 
+    testWidgets('Çok küçük akım ve gerilim mA ve mV olarak görünür', (tester) async {
+      await pumpLive(tester, [olcum(kNow, guc: 0, gerilim: 0.058, akim: 0.0002)]);
+      expect(find.text('0.20 mA'), findsOneWidget);
+      expect(find.text('58.0 mV'), findsOneWidget);
+    });
+
     testWidgets('Sistem Durumu kartı gösterilmez', (tester) async {
       await pumpLive(tester, [olcum(kNow.subtract(const Duration(hours: 14)))]);
       expect(find.text('Sistem Durumu'), findsNothing);
