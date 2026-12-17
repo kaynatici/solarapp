@@ -43,12 +43,13 @@ DateTime? parseZdToDateTime(dynamic raw) {
 
 class SolarData {
   final DateTime time;
-  final double ortamSicaklik;
-  final double ortamNem;
-  final double panelSicaklik;
+  // Takılı olmayan veya okunamayan sensörün değeri null'dır (0 değil).
+  final double? ortamSicaklik;
+  final double? ortamNem;
+  final double? panelSicaklik;
   final double akim;
   final double gerilim;
-  final double isinim;
+  final double? isinim;
   final double? rawGuc;
 
   SolarData({
@@ -66,36 +67,36 @@ class SolarData {
 
   Map<String, dynamic> toJson() => {
         'zaman_damgasi': time.millisecondsSinceEpoch,
-        'ortam_sicaklik': ortamSicaklik,
-        'ortam_nem': ortamNem,
-        'panel_sicaklik': panelSicaklik,
+        if (ortamSicaklik != null) 'ortam_sicaklik': ortamSicaklik,
+        if (ortamNem != null) 'ortam_nem': ortamNem,
+        if (panelSicaklik != null) 'panel_sicaklik': panelSicaklik,
         'akim': akim,
         'gerilim': gerilim,
-        'isinim': isinim,
+        if (isinim != null) 'isinim': isinim,
         if (rawGuc != null) 'uretim': rawGuc,
       };
 
   /// Sayısal alanları güvenle double'a dönüştürür.
   /// num, int, double ya da virgüllü/noktalı String gelse dahi num.tryParse ile çökmeden parse eder.
-  static double _parseSafeDouble(dynamic value, [double defaultValue = 0.0]) {
-    if (value == null) return defaultValue;
+  static double _parseSafeDouble(dynamic value, [double defaultValue = 0.0]) =>
+      _parseOptional(value) ?? defaultValue;
+
+  /// [_parseSafeDouble] gibi; değer yoksa veya okunamıyorsa null döner.
+  static double? _parseOptional(dynamic value) {
     if (value is num) return value.toDouble();
-    if (value is String) {
-      final sanitized = value.trim().replaceAll(',', '.');
-      return double.tryParse(sanitized) ?? (num.tryParse(sanitized)?.toDouble() ?? defaultValue);
-    }
-    return defaultValue;
+    if (value is String) return double.tryParse(value.trim().replaceAll(',', '.'));
+    return null;
   }
 
   /// Farklı sensör veya veritabanı sürümlerinden gelebilecek ışınım/isima anahtarlarını ayıklar.
-  static double _extractIsinim(Map<String, dynamic> json) {
+  static double? _extractIsinim(Map<String, dynamic> json) {
     final dynamic rawValue = json['isinim'] ??
         json['isima'] ??
         json['ışınım'] ??
         json['Işınım'] ??
         json['isinim_uretim'] ??
         json['irradiance'];
-    return _parseSafeDouble(rawValue);
+    return _parseOptional(rawValue);
   }
 
   /// Farklı anahtarlarla gelebilecek anlık üretim/güç değerini ayıklar.
@@ -121,9 +122,9 @@ class SolarData {
     try {
       return SolarData(
         time: parsedTime,
-        ortamSicaklik: _parseSafeDouble(json['ortam_sicaklik']),
-        ortamNem: _parseSafeDouble(json['ortam_nem']),
-        panelSicaklik: _parseSafeDouble(json['panel_sicaklik']),
+        ortamSicaklik: _parseOptional(json['ortam_sicaklik']),
+        ortamNem: _parseOptional(json['ortam_nem']),
+        panelSicaklik: _parseOptional(json['panel_sicaklik']),
         akim: _parseSafeDouble(json['akim']),
         gerilim: _parseSafeDouble(json['gerilim']),
         isinim: _extractIsinim(json),
@@ -142,9 +143,9 @@ class SolarData {
 
     return SolarData(
       time: parsedTime ?? kMinValidTimestamp,
-      ortamSicaklik: _parseSafeDouble(json['ortam_sicaklik']),
-      ortamNem: _parseSafeDouble(json['ortam_nem']),
-      panelSicaklik: _parseSafeDouble(json['panel_sicaklik']),
+      ortamSicaklik: _parseOptional(json['ortam_sicaklik']),
+      ortamNem: _parseOptional(json['ortam_nem']),
+      panelSicaklik: _parseOptional(json['panel_sicaklik']),
       akim: _parseSafeDouble(json['akim']),
       gerilim: _parseSafeDouble(json['gerilim']),
       isinim: _extractIsinim(json),

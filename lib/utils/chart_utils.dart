@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import '../models/report_constants.dart';
 import '../models/solar_data.dart';
@@ -39,8 +40,9 @@ class ChartUtils {
     'Siyah',
   ];
 
-  static double getValue(SolarData? data, String parameter) {
-    if (data == null) return 0;
+  /// Ölçümün [parameter] değeri; sensör veri göndermediyse null.
+  static double? getValue(SolarData? data, String parameter) {
+    if (data == null) return null;
     switch (parameter) {
       case 'Gerilim':
         return data.gerilim;
@@ -166,6 +168,16 @@ class ChartUtils {
     return v.toStringAsFixed(decimalsForStep(step));
   }
 
+  /// Çizgiye nokta ekler. Değer yoksa (sensör veri göndermediyse) zaman
+  /// grafiğinde çizgi kesilir; 0 çizilmez.
+  static void addSpot(List<FlSpot> out, double? x, double? y, {required bool breakLine}) {
+    if (x != null && y != null) {
+      out.add(FlSpot(x, y));
+    } else if (breakLine && out.isNotEmpty && out.last.isNotNull()) {
+      out.add(FlSpot.nullSpot);
+    }
+  }
+
   static int decimalsFor(double v) {
     final a = v.abs();
     if (a >= 100) return 0;
@@ -251,32 +263,8 @@ class ChartUtils {
       final slice = raw.sublist(start, end);
       if (slice.isEmpty) continue;
 
-      double sumGuc = 0, sumGerilim = 0, sumAkim = 0, sumOrtamSicaklik = 0;
-      double sumOrtamNem = 0, sumPanelSicaklik = 0, sumIsinim = 0;
-      int sumEpoch = 0;
-
-      for (final d in slice) {
-        sumGuc += d.guc;
-        sumGerilim += d.gerilim;
-        sumAkim += d.akim;
-        sumOrtamSicaklik += d.ortamSicaklik;
-        sumOrtamNem += d.ortamNem;
-        sumPanelSicaklik += d.panelSicaklik;
-        sumIsinim += d.isinim;
-        sumEpoch += d.time.millisecondsSinceEpoch;
-      }
-
-      final int count = slice.length;
-      sampled.add(SolarData(
-        time: DateTime.fromMillisecondsSinceEpoch(sumEpoch ~/ count),
-        ortamSicaklik: sumOrtamSicaklik / count,
-        ortamNem: sumOrtamNem / count,
-        panelSicaklik: sumPanelSicaklik / count,
-        akim: sumAkim / count,
-        gerilim: sumGerilim / count,
-        isinim: sumIsinim / count,
-        rawGuc: sumGuc / count,
-      ));
+      final int sumEpoch = slice.fold(0, (t, d) => t + d.time.millisecondsSinceEpoch);
+      sampled.add(_average(DateTime.fromMillisecondsSinceEpoch(sumEpoch ~/ slice.length), slice));
     }
     return sampled;
   }
@@ -288,43 +276,25 @@ class ChartUtils {
     if (items.isEmpty) {
       throw ArgumentError('items listesi boş olamaz.');
     }
-    if (items.length == 1) {
-      final single = items.first;
-      return SolarData(
-        time: blockTime,
-        ortamSicaklik: single.ortamSicaklik,
-        ortamNem: single.ortamNem,
-        panelSicaklik: single.panelSicaklik,
-        akim: single.akim,
-        gerilim: single.gerilim,
-        isinim: single.isinim,
-        rawGuc: single.guc,
-      );
+    return _average(blockTime, items);
+  }
+
+  static SolarData _average(DateTime time, List<SolarData> items) {
+    // Eksik sensör değerleri ortalamaya 0 olarak katılmaz
+    double? avg(double? Function(SolarData) f) {
+      final v = items.map(f).nonNulls;
+      return v.isEmpty ? null : v.reduce((a, b) => a + b) / v.length;
     }
 
-    double sumSicaklik = 0, sumNem = 0, sumPanelSicaklik = 0;
-    double sumAkim = 0, sumGerilim = 0, sumIsinim = 0, sumGuc = 0;
-
-    for (final d in items) {
-      sumSicaklik += d.ortamSicaklik;
-      sumNem += d.ortamNem;
-      sumPanelSicaklik += d.panelSicaklik;
-      sumAkim += d.akim;
-      sumGerilim += d.gerilim;
-      sumIsinim += d.isinim;
-      sumGuc += d.guc;
-    }
-
-    final int count = items.length;
     return SolarData(
-      time: blockTime,
-      ortamSicaklik: sumSicaklik / count,
-      ortamNem: sumNem / count,
-      panelSicaklik: sumPanelSicaklik / count,
-      akim: sumAkim / count,
-      gerilim: sumGerilim / count,
-      isinim: sumIsinim / count,
-      rawGuc: sumGuc / count,
+      time: time,
+      ortamSicaklik: avg((d) => d.ortamSicaklik),
+      ortamNem: avg((d) => d.ortamNem),
+      panelSicaklik: avg((d) => d.panelSicaklik),
+      akim: avg((d) => d.akim)!,
+      gerilim: avg((d) => d.gerilim)!,
+      isinim: avg((d) => d.isinim),
+      rawGuc: avg((d) => d.guc),
     );
   }
 

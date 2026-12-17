@@ -128,6 +128,18 @@ class LiveSeriesService extends ChangeNotifier {
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _liveSubscription;
   bool _disposed = false;
 
+  /// Çıkışta dinleme durdurulduktan sonra süren yükleme yeniden abone olmasın.
+  bool _stopped = false;
+  Timer? _retryTimer;
+  int _retryCount = 0;
+
+  /// Firestore hata veren dinleyiciyi kapatır; bu aralıklarla yeniden kurulur
+  /// (30 sn, 1, 2, 4, 8 ve sonrasında 10 dk).
+  static Duration retryDelay(int attempt) {
+    final seconds = 30 * (1 << attempt.clamp(0, 5));
+    return Duration(seconds: seconds > 600 ? 600 : seconds);
+  }
+
   /// Servisin dispose edilip edilmediği.
   bool get isDisposed => _disposed;
 
@@ -178,6 +190,7 @@ class LiveSeriesService extends ChangeNotifier {
       _bufferRetention = _window;
     }
     _isLoading = true;
+    _stopped = false;
     _errorMessage = null;
     notifyListeners();
 
@@ -241,7 +254,10 @@ class LiveSeriesService extends ChangeNotifier {
   /// belge dinleniyordu; cihaz tek seferde birden fazla ölçüm yüklediğinde
   /// sonuncusu dışındakiler grafiğe gelmiyordu.)
   void _startLiveSubscription() {
+    _retryTimer?.cancel();
     _liveSubscription?.cancel();
+    _liveSubscription = null;
+    if (_disposed || _stopped) return;
     // Hiç veri yoksa tampon süresinin başından dinle: cihazın geç yüklediği eski ölçümler de gelsin.
     final anchor = _lastDataTime ?? _now().subtract(_bufferRetention);
     try {
@@ -253,6 +269,7 @@ class LiveSeriesService extends ChangeNotifier {
           .listen(
         (snapshot) {
           _isConnected = !snapshot.metadata.isFromCache;
+          if (_isConnected) _retryCount = 0;
           bool hasNew = false;
           final maxFutureTime = _now().add(kFutureSkewTolerance);
 
@@ -289,8 +306,13 @@ class LiveSeriesService extends ChangeNotifier {
           }
         },
         onError: (err) {
-          _isConnected = false;
+          // Kota veya yetki hatası internet kesintisi değildir
+          if (err is FirebaseException && err.code == 'unavailable') _isConnected = false;
           _errorMessage = 'Canlı bağlantı hatası: $err';
+          debugPrint('LiveSeriesService: dinleyici kapandı, yeniden kurulacak: $err');
+          _liveSubscription = null;
+          _retryTimer?.cancel();
+          _retryTimer = Timer(retryDelay(_retryCount++), _startLiveSubscription);
           notifyListeners();
         },
       );
@@ -381,8 +403,16 @@ class LiveSeriesService extends ChangeNotifier {
 
   /// Yalnızca canlı dinleyici aboneliğini iptal eder. Tampona ve listener'lara dokunmaz.
   void stopListening() {
+    _stopped = true;
+    _retryTimer?.cancel();
     _liveSubscription?.cancel();
     _liveSubscription = null;
+  }
+
+  /// Dispose sonrasında biten yüklemeler hata vermeden yok sayılır.
+  @override
+  void notifyListeners() {
+    if (!_disposed) super.notifyListeners();
   }
 
   /// Belleği ve kaynakları serbest bırakır. İdempotenttir (ikinci çağrıda hata vermez).
@@ -390,6 +420,7 @@ class LiveSeriesService extends ChangeNotifier {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    _retryTimer?.cancel();
     _liveSubscription?.cancel();
     _liveSubscription = null;
     _buffer.clear();

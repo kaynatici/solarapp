@@ -418,7 +418,9 @@ class EnergyCard extends StatelessWidget {
 class MiniMetricCard extends StatelessWidget {
   final String title;
   final String parameter;
-  final double value;
+
+  /// Sensör veri göndermediyse null.
+  final double? value;
   final int decimals;
 
   const MiniMetricCard({
@@ -432,11 +434,14 @@ class MiniMetricCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final unit = ChartUtils.getUnit(parameter);
-    final text = unit == '%'
-        ? '%${value.toStringAsFixed(decimals)}'
-        : ChartUtils.isElectrical(parameter)
-            ? milliDisplay(value, unit, decimals).toString()
-            : '${value.toStringAsFixed(decimals)} $unit';
+    final v = value;
+    final text = v == null
+        ? 'Veri yok'
+        : unit == '%'
+            ? '%${v.toStringAsFixed(decimals)}'
+            : ChartUtils.isElectrical(parameter)
+                ? milliDisplay(v, unit, decimals).toString()
+                : '${v.toStringAsFixed(decimals)} $unit';
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(vertical: 26, horizontal: 12),

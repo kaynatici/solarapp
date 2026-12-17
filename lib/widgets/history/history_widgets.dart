@@ -193,15 +193,21 @@ class HistoryChartCard extends StatelessWidget {
   /// Y1'in gün içi ortalaması ve en yükseği.
   String _subtitle() {
     if (data.isEmpty) return formatShortDate(day);
-    SolarData maxD = data.first;
-    double sum = 0;
+    DateTime? maxTime;
+    double maxV = 0, sum = 0;
+    int n = 0;
     for (final d in data) {
       final v = ChartUtils.getValue(d, config.y1Parameter);
+      if (v == null) continue;
       sum += v;
-      if (v > ChartUtils.getValue(maxD, config.y1Parameter)) maxD = d;
+      n++;
+      if (maxTime == null || v > maxV) {
+        maxV = v;
+        maxTime = d.time;
+      }
     }
-    final avg = sum / data.length;
-    final maxV = ChartUtils.getValue(maxD, config.y1Parameter);
+    if (maxTime == null) return '${config.y1Parameter}: bu gün sensörden veri gelmedi';
+    final avg = sum / n;
     String fmt(double v) {
       // Güç, özet kartı ve Anlık sayfasıyla aynı biçimde gösterilir.
       if (config.y1Parameter == 'Güç') return livePowerDisplay(v).toString();
@@ -209,7 +215,7 @@ class HistoryChartCard extends StatelessWidget {
     }
 
     return '${config.y1Parameter} ortalama ${fmt(avg)} · '
-        'en yüksek ${fmt(maxV)} (${ChartUtils.formatTimeOnly(maxD.time)})';
+        'en yüksek ${fmt(maxV)} (${ChartUtils.formatTimeOnly(maxTime)})';
   }
 
   Widget _legend(BuildContext context, String label, Color color, {bool dashed = false}) => Row(

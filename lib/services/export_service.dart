@@ -85,15 +85,19 @@ class ExportService {
       final nextData = (i + 1 < validRecords.length) ? validRecords[i + 1] : null;
       double enerji = calculateRowEnergyKwh(currentData: data, nextData: nextData);
 
+      // Veri göndermeyen sensörün hücresi boş bırakılır (0 yazılmaz)
+      final olcum = SolarData.fromJsonOrNull(data);
+      CellValue? optional(double? v) => v == null ? null : DoubleCellValue(v);
+
       sheetObject.appendRow([
         TextCellValue(_formatDateOnly(dt)),
         TextCellValue(_formatTimeOnly(dt)),
-        DoubleCellValue((data['ortam_sicaklik'] ?? 0).toDouble()),
-        DoubleCellValue((data['ortam_nem'] ?? 0).toDouble()),
-        DoubleCellValue((data['panel_sicaklik'] ?? 0).toDouble()),
+        optional(olcum?.ortamSicaklik),
+        optional(olcum?.ortamNem),
+        optional(olcum?.panelSicaklik),
         DoubleCellValue(akim),
         DoubleCellValue(gerilim),
-        DoubleCellValue((data['isinim'] ?? 0).toDouble()),
+        optional(olcum?.isinim),
         DoubleCellValue(guc),
         DoubleCellValue(enerji),
       ]);

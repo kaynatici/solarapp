@@ -65,12 +65,12 @@ LineChartData buildHistoryChartData({
   final prevStart = DateTime(day.year, day.month, day.day - 1);
   double hoursFrom(DateTime base, DateTime t) => t.difference(base).inMilliseconds / 3600000.0;
 
-  double v1(SolarData d) => ChartUtils.getValue(d, config.y1Parameter);
-  double v2(SolarData d) => ChartUtils.getValue(d, config.y2Parameter!);
+  double? v1(SolarData d) => ChartUtils.getValue(d, config.y1Parameter);
+  double? v2(SolarData d) => ChartUtils.getValue(d, config.y2Parameter!);
 
-  ({double min, double max}) range(Iterable<double> vs) {
+  ({double min, double max}) range(Iterable<double?> vs) {
     double lo = double.infinity, hi = -double.infinity;
-    for (final v in vs) {
+    for (final v in vs.nonNulls) {
       if (v < lo) lo = v;
       if (v > hi) hi = v;
     }
@@ -121,15 +121,28 @@ LineChartData buildHistoryChartData({
   double denorm(double v, ({double min, double max}) r) =>
       r.max > r.min ? r.min + (v - 0.05) / 0.9 * (r.max - r.min) : r.min;
 
-  double y1Of(SolarData d) => normalized ? norm(v1(d), r1) : v1(d);
-  double y2Of(SolarData d) => normalized ? norm(v2(d), r2) : (dualAxis ? toLeft(v2(d)) : v2(d));
+  double? y1Of(SolarData d) {
+    final v = v1(d);
+    return v == null || !normalized ? v : norm(v, r1);
+  }
 
-  List<FlSpot> spots(List<List<SolarData>> segments, DateTime base, double Function(SolarData) y) {
+  double? y2Of(SolarData d) {
+    final v = v2(d);
+    if (v == null) return null;
+    return normalized ? norm(v, r2) : (dualAxis ? toLeft(v) : v);
+  }
+
+  List<FlSpot> spots(List<List<SolarData>> segments, DateTime base, double? Function(SolarData) y) {
     final out = <FlSpot>[];
     for (final seg in segments) {
-      if (isTime && out.isNotEmpty) out.add(FlSpot.nullSpot);
+      ChartUtils.addSpot(out, null, null, breakLine: isTime);
       for (final d in seg) {
-        out.add(FlSpot(isTime ? hoursFrom(base, d.time) : ChartUtils.getValue(d, config.xParameter), y(d)));
+        ChartUtils.addSpot(
+          out,
+          isTime ? hoursFrom(base, d.time) : ChartUtils.getValue(d, config.xParameter),
+          y(d),
+          breakLine: isTime,
+        );
       }
     }
     if (!isTime) out.sort((a, b) => a.x.compareTo(b.x));

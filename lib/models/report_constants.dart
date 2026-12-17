@@ -244,7 +244,7 @@ bool isNormalSunsetShutdown(
 
   final bool inShutdownWindow = !lastData.time.isBefore(earliestShutdown) &&
       !lastData.time.isAfter(latestShutdown);
-  final bool isLowIrradiance = lastData.isinim <= kLowIrradianceWm2;
+  final bool isLowIrradiance = (lastData.isinim ?? 0) <= kLowIrradianceWm2;
 
   return inShutdownWindow && isLowIrradiance;
 }
