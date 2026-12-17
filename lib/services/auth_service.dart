@@ -2,6 +2,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 
+import '../models/panel.dart';
+
 /// Kullanıcıya gösterilebilir hata.
 class AuthFailure implements Exception {
   final String message;
@@ -9,6 +11,10 @@ class AuthFailure implements Exception {
   @override
   String toString() => message;
 }
+
+/// Panele katılma sonucu: panelin ilk üyesi hemen katılır, sonrakiler sahibin
+/// onayını bekler.
+enum JoinResult { katildi, onayBekliyor }
 
 /// Firebase'e erişen işlemler; testlerde sahtesi verilir.
 abstract class AuthBackend {
@@ -23,8 +29,9 @@ abstract class AuthBackend {
   /// Oturumdaki kullanıcıyı siler (yarım kalan kaydı geri almak için).
   Future<void> deleteCurrentUser();
 
-  /// Eşleştirme kodunu kanıtlayıp panele üye olur. Kurallar kodu doğrular.
-  Future<void> joinPanel({required String uid, required String panelId, required String kod});
+  /// Eşleştirme kodunu kanıtlayıp panele katılır veya katılma isteği bırakır.
+  /// Kurallar kodu doğrular.
+  Future<JoinResult> joinPanel({required String uid, required String panelId, required String kod});
 }
 
 class FirebaseAuthBackend implements AuthBackend {
@@ -55,14 +62,52 @@ class FirebaseAuthBackend implements AuthBackend {
   Future<void> deleteCurrentUser() async => _a.currentUser?.delete();
 
   @override
-  Future<void> joinPanel({required String uid, required String panelId, required String kod}) {
+  Future<JoinResult> joinPanel({required String uid, required String panelId, required String kod}) async {
+    const server = GetOptions(source: Source.server);
     final panel = _db.collection('paneller').doc(panelId);
-    final batch = _db.batch()
-      ..set(panel.collection('uyelikler').doc(uid), {'kod': kod, 'zaman': FieldValue.serverTimestamp()})
-      ..update(panel, {
-        'uyeUidler': FieldValue.arrayUnion([uid])
-      });
-    return batch.commit();
+    final uyelik = panel.collection('uyelikler').doc(uid);
+
+    // Daha önce katılmış veya istek bırakmış olabilir
+    if ((await uyelik.get(server)).exists) {
+      try {
+        await panel.get(server);
+        return JoinResult.katildi;
+      } on FirebaseException catch (e) {
+        if (e.code != 'permission-denied') rethrow;
+        return JoinResult.onayBekliyor;
+      }
+    }
+
+    final kanit = {
+      'kod': kod,
+      'zaman': FieldValue.serverTimestamp(),
+      'ad': AuthService.displayName(_a.currentUser?.email),
+    };
+    // Panelin üyesi olup olmadığı üye olmadan okunamaz: önce ilk üye (sahip) olarak
+    // denenir, kurallar reddederse istek bırakılır. Kod yanlışsa ikisi de reddedilir.
+    try {
+      await (_db.batch()
+            ..set(uyelik, kanit)
+            ..update(panel, {
+              'uyeUidler': [uid],
+              'roller': {uid: PanelRole.sahip.name},
+            }))
+          .commit();
+      return JoinResult.katildi;
+    } on FirebaseException catch (e) {
+      if (e.code != 'permission-denied') rethrow;
+    }
+    await (_db.batch()
+          ..set(uyelik, kanit)
+          ..set(
+            _db.collection('kullanicilar').doc(uid),
+            {
+              'bekleyenPaneller': FieldValue.arrayUnion([panelId])
+            },
+            SetOptions(merge: true),
+          ))
+        .commit();
+    return JoinResult.onayBekliyor;
   }
 }
 
@@ -121,7 +166,7 @@ class AuthService {
   }
 
   /// Hesabı açar ve cihaza bağlar. Eşleştirme başarısız olursa hesap silinir.
-  Future<void> register({
+  Future<JoinResult> register({
     required String kullaniciAdi,
     required String sifre,
     required String cihazId,
@@ -146,8 +191,9 @@ class AuthService {
       throw AuthFailure(_signUpMessage(e.code, e.message));
     }
 
+    final JoinResult result;
     try {
-      await _backend.joinPanel(uid: uid, panelId: id, kod: kod);
+      result = await _backend.joinPanel(uid: uid, panelId: id, kod: kod);
     } on FirebaseException catch (e) {
       // Cihaza bağlanamayan hesap bırakılmaz; kullanıcı adı tekrar kullanılabilsin
       try {
@@ -158,10 +204,11 @@ class AuthService {
       throw AuthFailure(pairingMessage(e.code));
     }
     uyelikDegisti.value++;
+    return result;
   }
 
   /// Giriş yapmış kullanıcının hesabına yeni bir cihaz (panel) ekler.
-  Future<void> addDevice({required String cihazId, required String eslestirmeKodu}) async {
+  Future<JoinResult> addDevice({required String cihazId, required String eslestirmeKodu}) async {
     final id = cihazId.trim();
     final kod = eslestirmeKodu.trim();
     if (id.isEmpty || kod.isEmpty) {
@@ -169,12 +216,14 @@ class AuthService {
     }
     final uid = _backend.currentUid;
     if (uid == null) throw const AuthFailure('Bu işlem için giriş yapmalısınız.');
+    final JoinResult result;
     try {
-      await _backend.joinPanel(uid: uid, panelId: id, kod: kod);
+      result = await _backend.joinPanel(uid: uid, panelId: id, kod: kod);
     } on FirebaseException catch (e) {
       throw AuthFailure(pairingMessage(e.code));
     }
     uyelikDegisti.value++;
+    return result;
   }
 
   /// Eşleştirme hatalarını kullanıcı mesajına çevirir.

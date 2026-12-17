@@ -26,6 +26,7 @@ class _AddDeviceDialogState extends State<AddDeviceDialog> {
   final _kod = TextEditingController();
   bool _isLoading = false;
   String? _error;
+  bool _onayBekliyor = false;
 
   @override
   void dispose() {
@@ -40,8 +41,13 @@ class _AddDeviceDialogState extends State<AddDeviceDialog> {
       _error = null;
     });
     try {
-      await widget.authService.addDevice(cihazId: _cihazId.text, eslestirmeKodu: _kod.text);
-      if (mounted) Navigator.of(context).pop(true);
+      final result = await widget.authService.addDevice(cihazId: _cihazId.text, eslestirmeKodu: _kod.text);
+      if (!mounted) return;
+      if (result == JoinResult.onayBekliyor) {
+        setState(() => _onayBekliyor = true);
+      } else {
+        Navigator.of(context).pop(true);
+      }
     } catch (e) {
       if (mounted) setState(() => _error = e.toString());
     } finally {
@@ -51,6 +57,15 @@ class _AddDeviceDialogState extends State<AddDeviceDialog> {
 
   @override
   Widget build(BuildContext context) {
+    if (_onayBekliyor) {
+      return AlertDialog(
+        title: const Text('İstek Gönderildi'),
+        content: const Text('Panelin sahibi isteğinizi onaylayınca panel hesabınızda görünecek.'),
+        actions: [
+          FilledButton(onPressed: () => Navigator.of(context).pop(true), child: const Text('Tamam')),
+        ],
+      );
+    }
     return AlertDialog(
       title: const Text('Cihaz Ekle'),
       content: SingleChildScrollView(

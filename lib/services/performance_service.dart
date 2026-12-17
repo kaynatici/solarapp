@@ -18,6 +18,9 @@ class PerformanceService {
   final Panel panel;
   final DateTime Function() _now;
 
+  /// İzleyiciler özet ve kalibrasyon yazamaz; yalnızca kendi ekranları için hesaplar.
+  final bool canWrite;
+
   /// Uygulama uzun süre açılmazsa en fazla bu kadar geriye gidilerek özet çıkarılır.
   static const Duration backfillWindow = Duration(days: 7);
 
@@ -36,7 +39,12 @@ class PerformanceService {
   /// Özetlerin en son güncellendiği saat.
   DateTime? _summarizedAt;
 
-  PerformanceService({required this.panel, FirebaseFirestore? firestore, DateTime Function()? now})
+  PerformanceService({
+    required this.panel,
+    this.canWrite = true,
+    FirebaseFirestore? firestore,
+    DateTime Function()? now,
+  })
       : _db = firestore ?? FirebaseFirestore.instance,
         _now = now ?? DateTime.now;
 
@@ -125,17 +133,19 @@ class PerformanceService {
         fresh.addAll(hours.where((h) => h.kayit > (counts[h.start] ?? 0)));
       }
       if (fresh.isNotEmpty) {
-        final batch = _db.batch();
-        for (final s in fresh) {
-          batch.set(_paths.saatlikRef(_db).doc(s.key), {
-            ...s.toMap(),
-            'zaman_damgasi': Timestamp.fromDate(s.start),
-          });
-        }
-        try {
-          await batch.commit().timeout(writeTimeout);
-        } catch (e) {
-          debugPrint('Saatlik özetler yazılamadı: $e');
+        if (canWrite) {
+          final batch = _db.batch();
+          for (final s in fresh) {
+            batch.set(_paths.saatlikRef(_db).doc(s.key), {
+              ...s.toMap(),
+              'zaman_damgasi': Timestamp.fromDate(s.start),
+            });
+          }
+          try {
+            await batch.commit().timeout(writeTimeout);
+          } catch (e) {
+            debugPrint('Saatlik özetler yazılamadı: $e');
+          }
         }
         final keys = fresh.map((s) => s.key).toSet();
         _stored
@@ -146,7 +156,7 @@ class PerformanceService {
     }
 
     // 2. Kalibrasyon (yalnızca tamamlanmış saatlerle)
-    if (panelDoc != null && Calibration.fromJson(panelDoc['kalibrasyon']) == null) {
+    if (canWrite && panelDoc != null && Calibration.fromJson(panelDoc['kalibrasyon']) == null) {
       final startMs = panelDoc['kalibrasyonBaslangicMs'];
       final windowStart = now.subtract(const Duration(days: ExpectedModel.gunPenceresi));
       final candidates = _stored.where((s) =>

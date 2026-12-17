@@ -113,7 +113,7 @@ ile `{"writes":[...]}` gövdesinde gönderilir (ya hepsi ya hiçbiri uygulanır)
 | Belge | Alanlar | Kural |
 | --- | --- | --- |
 | `cihazlar/{ID}` | `eslestirmeKodu` (8-64 karakter), `olusturma` | Yalnızca cihaz okur/yazar |
-| `paneller/{ID}` (yoksa) | `ad`, `cihazId` (= ID), `enlem`, `boylam`, `kapasiteW`, `olcumAraligiDk`, `uyeUidler: []`, `olusturmaTarihi` | Cihaz oluşturur; üye eklenemez |
+| `paneller/{ID}` (yoksa) | `ad`, `cihazId` (= ID), `enlem`, `boylam`, `kapasiteW`, `olcumAraligiDk`, `uyeUidler: []`, `olusturmaTarihi` | Cihaz oluşturur; üye ve rol eklenemez. İlk katılan kullanıcı sahip olur, sonrakiler onun onayını bekler |
 | `paneller/{ID}` (varsa) | yalnızca `kapasiteW`, `olcumAraligiDk`, `sonOlcum`, `sonOlcumMs` (+ `ad`, `enlem`, `boylam`) güncellenebilir | |
 
 ### 3. Ölçüm

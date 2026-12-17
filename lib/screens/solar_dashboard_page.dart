@@ -45,6 +45,8 @@ import '../services/performance_service.dart';
 import '../widgets/performance_section.dart';
 import '../widgets/scale_button.dart';
 import '../utils/live_stats.dart';
+import '../services/member_service.dart';
+import 'members_page.dart';
 import '../utils/unit_format.dart';
 import '../widgets/birim_fiyat_dialog.dart';
 
@@ -60,6 +62,9 @@ class SolarDashboardPage extends StatefulWidget {
   /// Birim fiyatı kaydeder ve [panel]'i günceller (bkz. [PanelRepository.saveBirimFiyat]).
   final Future<bool> Function(double value)? onSaveBirimFiyat;
 
+  /// Oturumdaki kullanıcının bu paneldeki yetkisi.
+  final PanelRole role;
+
   /// Ayarlar sekmesindeki "Cihaz Ekle" için; verilmezse seçenek gizlenir.
   final Future<void> Function()? onAddDevice;
 
@@ -72,6 +77,7 @@ class SolarDashboardPage extends StatefulWidget {
     this.fcmService,
     this.internetChecker,
     this.onSaveBirimFiyat,
+    this.role = PanelRole.sahip,
     this.onAddDevice,
   });
 
@@ -149,12 +155,13 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
         endKey: endKey,
       ),
       rawLoaderFactory: ({required int maxRecords}) => _rawLoader(maxRecords: maxRecords, serverOnly: true),
-      saveSummary: _panel.eskiYol
+      saveSummary: _panel.eskiYol || !widget.role.canEdit
           ? null
           : (dayKey, totals) => ReportService.saveDailySummary(paths: _panelPaths, dayKey: dayKey, totals: totals),
       birimFiyat: _panel.gecerliBirimFiyat,
     )..addListener(_onControllerChanged);
     _settings.addListener(_onControllerChanged);
+    _watchMembers();
     _loadAppVersion();
     _loadSettings();
     _initialLoad();
@@ -181,6 +188,31 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
       _fcmService.setupFCM();
     }
     _connectivityTimer = Timer.periodic(const Duration(seconds: 10), (_) => _checkInternetConnection());
+  }
+
+  StreamSubscription<MembersView>? _membersSubscription;
+  int _pendingMemberCount = 0;
+
+  /// Sahip, onay bekleyen istekleri uygulamadayken görür.
+  void _watchMembers() {
+    if (widget.role != PanelRole.sahip || _panel.eskiYol || !_isFirebaseEnabled) return;
+    _membersSubscription = MemberService(panelId: _panel.id).watch().listen(
+      (view) {
+        if (mounted) setState(() => _pendingMemberCount = view.pending.length);
+      },
+      onError: (Object e) => debugPrint('Üyelik istekleri dinlenemedi: $e'),
+    );
+  }
+
+  void _openMembers() {
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => MembersPage(
+        service: MemberService(panelId: _panel.id),
+        panelName: _panel.ad,
+        currentUid: FirebaseAuth.instance.currentUser?.uid ?? '',
+        currentName: AuthService.displayName(FirebaseAuth.instance.currentUser?.email),
+      ),
+    ));
   }
 
   double get _birimFiyat => (widget.panel ?? _panel).gecerliBirimFiyat;
@@ -269,6 +301,7 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
       _saatlikSubscription = null;
       _bildirimlerSubscription?.cancel();
       _bildirimlerSubscription = null;
+      _membersSubscription?.cancel();
       _liveSeriesService.stopListening();
       _connectivityTimer?.cancel();
       _connectivityTimer = null;
@@ -330,6 +363,7 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
     _connectivityTimer?.cancel();
     _saatlikSubscription?.cancel();
     _bildirimlerSubscription?.cancel();
+    _membersSubscription?.cancel();
     if (_navigationCallback != null) {
       _fcmService.detachNavigation(_navigationCallback);
     } else {
@@ -1159,7 +1193,11 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
       onAddDevice: widget.onAddDevice,
       birimFiyatStr: birimFiyatText(_birimFiyat) +
           ((widget.panel ?? _panel).birimFiyat > 0 ? '' : ' (varsayılan)'),
-      onEditBirimFiyat: widget.onSaveBirimFiyat == null || _panel.eskiYol ? null : _editBirimFiyat,
+      onEditBirimFiyat:
+          widget.onSaveBirimFiyat == null || _panel.eskiYol || !widget.role.canEdit ? null : _editBirimFiyat,
+      role: _panel.eskiYol ? null : widget.role,
+      onManageMembers: _panel.eskiYol || widget.role != PanelRole.sahip ? null : _openMembers,
+      pendingMemberCount: _pendingMemberCount,
     );
   }
 
@@ -1177,6 +1215,16 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
         icon: Icons.wifi_off_rounded,
         title: 'İnternet bağlantısı kesildi.',
         color: const Color(0xFF00897B),
+        onClose: null,
+      ));
+    }
+
+    if (_pendingMemberCount > 0) {
+      warningWidgets.add(_warningBanner(
+        icon: Icons.person_add_alt_1_rounded,
+        title: '$_pendingMemberCount kullanıcı onayınızı bekliyor.',
+        subtitle: 'Ayarlar > Kullanıcılar ve Yetkiler bölümünden onaylayabilir veya reddedebilirsiniz.',
+        color: Colors.blue,
         onClose: null,
       ));
     }
@@ -1253,6 +1301,7 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
                 setState(() {
                   _dismissedNotificationIds.add(id);
                 });
+                if (!widget.role.canEdit) return;
                 _panelPaths
                     .bildirimlerRef(FirebaseFirestore.instance)
                     .doc(id)
@@ -1579,14 +1628,14 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
     );
   }
 
-  late final PerformanceService _performanceService = PerformanceService(panel: _panel);
+  late final PerformanceService _performanceService = PerformanceService(panel: _panel, canWrite: widget.role.canEdit);
 
   Widget _performanceSection() {
     return PerformanceSection(
       panelDocStream: _repository.panelDocStream(),
       loadHours: _performanceService.refresh,
       showLowWarning: _settings.notify('notifyPowerDrop'),
-      onResetCalibration: _performanceService.resetCalibration,
+      onResetCalibration: widget.role.canEdit ? _performanceService.resetCalibration : null,
     );
   }
 
@@ -1672,7 +1721,8 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
       onYearChanged: (val) => r.setYear(int.parse(val)),
       onMonthChanged: (val) => r.setMonth(kMonths.indexOf(val) + 1),
       onSeasonChanged: r.setSeason,
-      onCalculate: _calculateReport,
+      canCalculate: widget.role.canCalculateReports,
+      onCalculate: widget.role.canCalculateReports ? _calculateReport : _calculateAndDownloadPdf,
       onDownloadPdf: _downloadPdfReport,
       onExportExcel: _exportToExcel,
       onPickExcelStartDate: () => _selectExcelDate(true),
@@ -1747,8 +1797,15 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
     }
   }
 
-  Future<void> _calculateReport() async {
-    switch (await _reports.calculate()) {
+  /// İzleyici raporu ekranda görmez; seçtiği dönemin PDF'ini indirir.
+  Future<void> _calculateAndDownloadPdf() async {
+    final outcome = await _calculateReport();
+    if (outcome == ReportOutcome.ok || outcome == ReportOutcome.limitReached) await _downloadPdfReport();
+  }
+
+  Future<ReportOutcome> _calculateReport() async {
+    final outcome = await _reports.calculate();
+    switch (outcome) {
       case ReportOutcome.futurePeriod:
         _showSnack('Gelecek dönemler için rapor oluşturulamaz.');
       case ReportOutcome.limitReached:
@@ -1758,6 +1815,7 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
       case ReportOutcome.error:
         break;
     }
+    return outcome;
   }
 
   Future<void> _downloadPdfReport() async {

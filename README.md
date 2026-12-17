@@ -42,21 +42,35 @@ Kurulum adımları: **[docs/KURULUM.md](docs/KURULUM.md)**.
 cihazlar/{cihazId}                 eslestirmeKodu, olusturma (yalnızca cihazın kendisi okur)
 kullanicilar/{uid}                 kullaniciAdi, email, fcmTokenlar[]
 paneller/{panelId = cihazId}       ad, enlem, boylam, birimFiyat, olcumAraligiDk, uyeUidler[],
+                                   roller {uid: sahip|yonetici|izleyici},
                                    cihazId, kapasiteW, sonOlcum, sonOlcumMs,
                                    kalibrasyon {a, b, n, r2}, kalibrasyonBaslangicMs
-  ├─ uyelikler/{uid}               kod (eşleştirme kanıtı)
+  ├─ uyelikler/{uid}               kod, ad (üyelik kanıtı / onay bekleyen istek)
   ├─ dakikalik/{doc}               ham ölçümler (cihaz yazar)
   ├─ saatlik/{YYYY-MM-DDTHH}       saatlik özet (uygulama yazar)
   ├─ gunluk/{YYYY-MM-DD}           günlük enerji özeti (uygulama yazar)
-  └─ bildirimler/{doc}             uyarılar (cihaz oluşturabilir, üye okundu işaretler)
+  └─ bildirimler/{doc}             uyarılar (cihaz oluşturabilir, sahip/yönetici okundu işaretler)
 sensorVerisi/olcumler/...          eski tek-panel yolu (eskiYol: true paneller için, salt okunur)
 ```
 
-**Eşleştirme**: kullanıcı tek bir batch'te `paneller/{id}/uyelikler/{uid}` = `{kod}` belgesini
-oluşturur ve `uyeUidler` listesine yalnızca kendini ekler. Kurallar, kodun
-`cihazlar/{id}.eslestirmeKodu` ile aynı olduğunu ve üyelik belgesinin aynı batch'te
-oluştuğunu (`existsAfter`) doğrular. Kullanıcı kodu hiçbir zaman okuyamaz. Eşleştirme
-başarısız olursa yeni açılan hesap silinir.
+**Eşleştirme**: kullanıcı doğru kodla `paneller/{id}/uyelikler/{uid}` = `{kod, ad}` belgesini
+oluşturur. Kurallar, kodun `cihazlar/{id}.eslestirmeKodu` ile aynı olduğunu doğrular; kullanıcı
+cihazın kodunu hiçbir zaman okuyamaz. Panelin hiç üyesi yoksa kullanıcı aynı batch'te **sahip** olur.
+Panelin sahibi varsa belge bir istektir: sahip onaylayana kadar hiçbir veri görülemez. Kod yanlışsa
+yeni açılan hesap silinir.
+
+**Roller** (kurallar ve uygulama birlikte uygular):
+
+| | Sahip | Yönetici | İzleyici |
+| --- | --- | --- | --- |
+| Canlı veri, geçmiş, kazanç | ✓ | ✓ | ✓ |
+| Excel ve PDF indirme | ✓ | ✓ | ✓ |
+| Ekranda rapor hesaplama* | ✓ | ✓ | – |
+| Birim fiyat, kalibrasyon, özetleri yazma | ✓ | ✓ | – |
+| İstek onaylama, rol verme, kullanıcı çıkarma | ✓ | – | – |
+
+\* Yalnızca arayüzde kısıtlanır: ölçümleri okuyabilen bir kullanıcının kendi hesabını yapması
+kurallarla engellenemez. `roller` alanı olmayan eski panellerde ilk üye sahip, diğerleri izleyicidir.
 
 ## Geliştirme
 

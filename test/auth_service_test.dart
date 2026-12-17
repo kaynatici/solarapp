@@ -14,6 +14,7 @@ class _Fake implements AuthBackend {
   Object? signInError;
   Object? signUpError;
   Object? joinError;
+  JoinResult joinResult = JoinResult.katildi;
   @override
   String? currentUid = 'oturum-uid';
 
@@ -40,9 +41,10 @@ class _Fake implements AuthBackend {
   }
 
   @override
-  Future<void> joinPanel({required String uid, required String panelId, required String kod}) async {
+  Future<JoinResult> joinPanel({required String uid, required String panelId, required String kod}) async {
     joins.add({'uid': uid, 'panelId': panelId, 'kod': kod});
     if (joinError != null) throw joinError!;
+    return joinResult;
   }
 }
 

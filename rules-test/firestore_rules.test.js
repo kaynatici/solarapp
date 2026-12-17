@@ -59,8 +59,26 @@ describe('Firestore güvenlik kuralları (Spark)', () => {
     const db = kullaniciDb(uid);
     const b = writeBatch(db);
     b.set(doc(db, `paneller/${panelId}/uyelikler/${uid}`), { kod, zaman: serverTimestamp() });
-    b.update(doc(db, 'paneller', panelId), { uyeUidler: arrayUnion(uid) });
+    b.update(doc(db, 'paneller', panelId), { uyeUidler: [uid], roller: { [uid]: 'sahip' } });
     return b.commit();
+  }
+
+  // Sahibi olan panele katılma isteği
+  const istek = (uid, extra = {}) =>
+    setDoc(doc(kullaniciDb(uid), `paneller/${CIHAZ}/uyelikler/${uid}`), { kod: KOD, zaman: serverTimestamp(), ...extra });
+
+  const panelRef = (uid) => doc(kullaniciDb(uid), 'paneller', CIHAZ);
+
+  // u1 sahip, u2 yönetici, u3 izleyici
+  async function ekipKur() {
+    await cihazKur();
+    await katil('u1');
+    await istek('u2');
+    await istek('u3');
+    await assertSucceeds(updateDoc(panelRef('u1'), { uyeUidler: ['u1', 'u2'], roller: { u1: 'sahip', u2: 'yonetici' } }));
+    await assertSucceeds(updateDoc(panelRef('u1'), {
+      uyeUidler: ['u1', 'u2', 'u3'], roller: { u1: 'sahip', u2: 'yonetici', u3: 'izleyici' },
+    }));
   }
 
   const olcum = (extra = {}) => ({
@@ -134,11 +152,41 @@ describe('Firestore güvenlik kuralları (Spark)', () => {
       await assertFails(setDoc(doc(db, `paneller/${CIHAZ}/uyelikler/u2`), { kod: KOD }));
     });
 
-    it('ikinci kullanıcı da katılabilir; üye diğerini çıkaramaz', async () => {
+    it('sahibi olan panele katılan onaylanana kadar hiçbir veri göremez', async () => {
       await cihazKur();
       await assertSucceeds(katil('u1'));
-      await assertSucceeds(katil('u2'));
-      await assertFails(updateDoc(doc(kullaniciDb('u1'), 'paneller', CIHAZ), { uyeUidler: ['u1'] }));
+      await assertFails(katil('u2'));
+      await assertFails(istek('u2', { kod: 'yanlis-kod-123' }));
+      await assertSucceeds(istek('u2'));
+      await assertFails(getDoc(panelRef('u2')));
+      await assertFails(getDocs(collection(kullaniciDb('u2'), `paneller/${CIHAZ}/dakikalik`)));
+      await assertFails(updateDoc(panelRef('u2'), { uyeUidler: arrayUnion('u2') }));
+      await assertFails(updateDoc(panelRef('u2'), { uyeUidler: ['u1', 'u2'], roller: { u1: 'sahip', u2: 'sahip' } }));
+      // Onaydan sonra görür
+      await assertSucceeds(updateDoc(panelRef('u1'), { uyeUidler: ['u1', 'u2'], roller: { u1: 'sahip', u2: 'izleyici' } }));
+      await assertSucceeds(getDoc(panelRef('u2')));
+      await assertSucceeds(getDocs(collection(kullaniciDb('u2'), `paneller/${CIHAZ}/dakikalik`)));
+    });
+
+    it('ilk üye kendini yalnızca sahip olarak ekleyebilir', async () => {
+      await cihazKur();
+      const dene = (veri) => {
+        const db = kullaniciDb('u1');
+        const b = writeBatch(db);
+        b.set(doc(db, `paneller/${CIHAZ}/uyelikler/u1`), { kod: KOD });
+        b.update(doc(db, 'paneller', CIHAZ), veri);
+        return b.commit();
+      };
+      await assertFails(dene({ uyeUidler: ['u1'], roller: { u1: 'sahip', u9: 'sahip' } }));
+      await assertFails(dene({ uyeUidler: ['u1'], roller: { u1: 'sahip' }, birimFiyat: 1 }));
+      await assertSucceeds(dene({ uyeUidler: ['u1'], roller: { u1: 'sahip' } }));
+    });
+
+    it('istekteki ad yalnızca kendi kullanıcı adı olabilir', async () => {
+      await cihazKur();
+      await katil('u1');
+      await assertFails(istek('u2', { ad: 'u1' }));
+      await assertSucceeds(istek('u2', { ad: 'u2' }));
     });
 
     it('olmayan cihaza katılınamaz', async () => {
@@ -149,6 +197,72 @@ describe('Firestore güvenlik kuralları (Spark)', () => {
       await cihazKur();
       const db = misafirDb();
       await assertFails(setDoc(doc(db, `paneller/${CIHAZ}/uyelikler/x`), { kod: KOD }));
+    });
+  });
+
+  describe('Roller', () => {
+    it('istekleri yalnızca sahip görür, reddeder ve onaylar', async () => {
+      await ekipKur();
+      await istek('u4');
+      const yol = `paneller/${CIHAZ}/uyelikler`;
+      await assertSucceeds(getDocs(collection(kullaniciDb('u1'), yol)));
+      await assertFails(getDocs(collection(kullaniciDb('u2'), yol)));
+      await assertFails(getDocs(collection(kullaniciDb('u3'), yol)));
+      await assertFails(deleteDoc(doc(kullaniciDb('u2'), `${yol}/u4`)));
+      const yeni = { uyeUidler: ['u1', 'u2', 'u3', 'u4'], roller: { u1: 'sahip', u2: 'yonetici', u3: 'izleyici', u4: 'izleyici' } };
+      await assertFails(updateDoc(panelRef('u2'), yeni));
+      await assertFails(updateDoc(panelRef('u3'), yeni));
+      await assertSucceeds(deleteDoc(doc(kullaniciDb('u1'), `${yol}/u4`)));
+      // İsteği olmayan kişi eklenemez
+      await assertFails(updateDoc(panelRef('u1'), yeni));
+    });
+
+    it('rolleri yalnızca sahip değiştirir; kendi sahipliğini bırakamaz', async () => {
+      await ekipKur();
+      const uyeUidler = ['u1', 'u2', 'u3'];
+      await assertFails(updateDoc(panelRef('u2'), { roller: { u1: 'izleyici', u2: 'sahip', u3: 'izleyici' } }));
+      await assertFails(updateDoc(panelRef('u3'), { roller: { u1: 'sahip', u2: 'yonetici', u3: 'yonetici' } }));
+      await assertFails(updateDoc(panelRef('u1'), { uyeUidler, roller: { u1: 'izleyici', u2: 'sahip', u3: 'izleyici' } }));
+      await assertFails(updateDoc(panelRef('u1'), { uyeUidler, roller: { u1: 'sahip', u2: 'kral', u3: 'izleyici' } }));
+      await assertFails(updateDoc(panelRef('u1'), { uyeUidler: ['u2', 'u3'], roller: { u2: 'yonetici', u3: 'izleyici' } }));
+      await assertSucceeds(updateDoc(panelRef('u1'), { uyeUidler, roller: { u1: 'sahip', u2: 'izleyici', u3: 'yonetici' } }));
+    });
+
+    it('sahip üyeyi çıkarır; çıkarılan veri göremez ve kendini geri ekleyemez', async () => {
+      await ekipKur();
+      const db = kullaniciDb('u1');
+      const b = writeBatch(db);
+      b.update(doc(db, 'paneller', CIHAZ), { uyeUidler: ['u1', 'u2'], roller: { u1: 'sahip', u2: 'yonetici' } });
+      b.delete(doc(db, `paneller/${CIHAZ}/uyelikler/u3`));
+      await assertSucceeds(b.commit());
+      await assertFails(getDoc(panelRef('u3')));
+      await assertFails(updateDoc(panelRef('u3'), { uyeUidler: arrayUnion('u3') }));
+      await assertFails(updateDoc(panelRef('u2'), { uyeUidler: ['u1'], roller: { u1: 'sahip' } }));
+    });
+
+    it('yönetici ayarları ve özetleri yazar, izleyici yalnızca okur', async () => {
+      await ekipKur();
+      const ozet = { enerjiKwh: 1, blokGucToplami: 6000, blokSayisi: 72, kayitSayisi: 720, guncelleme: serverTimestamp() };
+      const saat = { kayit: 60, ortGuc: 1.2, zaman_damgasi: Timestamp.fromMillis(Date.UTC(2026, 11, 1, 9)) };
+      await assertSucceeds(updateDoc(panelRef('u2'), { birimFiyat: 3 }));
+      await assertSucceeds(setDoc(doc(kullaniciDb('u2'), `paneller/${CIHAZ}/gunluk/2026-12-01`), ozet));
+      await assertSucceeds(setDoc(doc(kullaniciDb('u2'), `paneller/${CIHAZ}/saatlik/2026-12-01T09`), saat));
+      await assertSucceeds(getDoc(doc(kullaniciDb('u3'), `paneller/${CIHAZ}/gunluk/2026-12-01`)));
+      await assertFails(updateDoc(panelRef('u3'), { birimFiyat: 9 }));
+      await assertFails(updateDoc(panelRef('u3'), { kalibrasyon: { a: 1, b: 1 } }));
+      await assertFails(setDoc(doc(kullaniciDb('u3'), `paneller/${CIHAZ}/gunluk/2026-12-01`), ozet));
+      await assertFails(setDoc(doc(kullaniciDb('u3'), `paneller/${CIHAZ}/saatlik/2026-12-01T09`), saat));
+    });
+
+    it('roller alanı olmayan eski panelde ilk üye sahip, diğerleri izleyicidir', async () => {
+      await cihazKur();
+      await env.withSecurityRulesDisabled((c) =>
+        updateDoc(doc(c.firestore(), 'paneller', CIHAZ), { uyeUidler: ['u1', 'u2'] }));
+      await assertSucceeds(updateDoc(panelRef('u1'), { birimFiyat: 3 }));
+      await assertFails(updateDoc(panelRef('u2'), { birimFiyat: 4 }));
+      await assertFails(updateDoc(panelRef('u2'), { roller: { u2: 'sahip' } }));
+      await assertSucceeds(updateDoc(panelRef('u1'), { roller: { u1: 'sahip', u2: 'yonetici' } }));
+      await assertSucceeds(updateDoc(panelRef('u2'), { birimFiyat: 4 }));
     });
   });
 
