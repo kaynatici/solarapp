@@ -14,6 +14,7 @@ class PerformanceSection extends StatefulWidget {
   final Future<List<HourSummary>> Function(Map<String, dynamic>? panelDoc) loadHours;
   final Future<void> Function()? onResetCalibration;
   final Duration refreshInterval;
+  final bool showLowWarning;
 
   const PerformanceSection({
     super.key,
@@ -21,6 +22,7 @@ class PerformanceSection extends StatefulWidget {
     required this.loadHours,
     this.onResetCalibration,
     this.refreshInterval = const Duration(minutes: 10),
+    this.showLowWarning = true,
   });
 
   @override
@@ -82,6 +84,7 @@ class _PerformanceSectionState extends State<PerformanceSection> {
     final state = PerformanceState.from(_panelDoc, _hours, today: panelWallClock(DateTime.now()));
     return PerformanceCard(
       state: state,
+      showLowWarning: widget.showLowWarning,
       onResetCalibration: widget.onResetCalibration == null ? null : _reset,
     );
   }

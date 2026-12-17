@@ -17,8 +17,6 @@ class DashboardSettings extends ChangeNotifier {
     'notifyGerilimDusuk',
     'notifyGerilimYuksek',
     'notifyUretimDurdu',
-    'notifyKusPisleme',
-    'notifyTozPisleme',
   ];
 
   static const String _chartsKey = 'chartConfigs';

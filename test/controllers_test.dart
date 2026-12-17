@@ -199,7 +199,7 @@ void main() {
     test('Kaydedilen ayarlar geri yüklenir', () async {
       final prefs = await SharedPreferences.getInstance();
       final s = DashboardSettings()
-        ..setNotify('notifyTozPisleme', false)
+        ..setNotify('notifyUretimDurdu', false)
         ..addLiveChart()
         ..addHistoryChart()
         ..addHistoryChart();
@@ -207,7 +207,7 @@ void main() {
 
       final loaded = DashboardSettings();
       await loaded.load(prefs);
-      expect(loaded.notify('notifyTozPisleme'), isFalse);
+      expect(loaded.notify('notifyUretimDurdu'), isFalse);
       expect(loaded.notify('notifyPowerDrop'), isTrue);
       expect(loaded.chartConfigs, hasLength(2));
       expect(loaded.historyChartConfigs, hasLength(3));

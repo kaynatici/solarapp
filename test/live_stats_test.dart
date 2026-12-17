@@ -68,5 +68,32 @@ void main() {
     expect(sum.energyKwh, closeTo(100 * 40 / 60 / 2 / 1000, 1e-9));
     expect(DaySummary.of(const [], t0, t0).peak, isNull);
   });
-}
 
+  group('stoppedIrradiance', () {
+    final now = DateTime(2026, 6, 15, 12);
+    SolarData olcum(int dkOnce, {double guc = 0, double? isinim = 600}) => SolarData(
+          time: now.subtract(Duration(minutes: dkOnce)),
+          ortamSicaklik: null,
+          ortamNem: null,
+          panelSicaklik: null,
+          akim: 0,
+          gerilim: 0,
+          isinim: isinim,
+          rawGuc: guc,
+        );
+
+    test('Güneş varken güç en az 10 dakikadır sıfırsa uyarır', () {
+      expect(LiveStats.stoppedIrradiance([olcum(31, guc: 1), olcum(12), olcum(2)], now), 600);
+      expect(LiveStats.stoppedIrradiance([for (var i = 15; i >= 0; i--) olcum(i)], now), 600);
+    });
+
+    test('Üretim, az ışık, kısa süre, eski veri veya eksik sensörde uyarmaz', () {
+      expect(LiveStats.stoppedIrradiance([], now), isNull);
+      expect(LiveStats.stoppedIrradiance([olcum(12, guc: 0.03), olcum(2)], now), isNull);
+      expect(LiveStats.stoppedIrradiance([olcum(12, isinim: 80), olcum(2)], now), isNull);
+      expect(LiveStats.stoppedIrradiance([olcum(5), olcum(2)], now), isNull);
+      expect(LiveStats.stoppedIrradiance([olcum(40), olcum(30)], now), isNull);
+      expect(LiveStats.stoppedIrradiance([olcum(12, isinim: null), olcum(2, isinim: null)], now), isNull);
+    });
+  });
+}
