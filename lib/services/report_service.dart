@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
 import '../models/report_constants.dart';
@@ -78,6 +80,23 @@ class ReportService {
     return range.start.isAfter(now);
   }
 
+  /// [year] için başlamış (raporlanabilir) mevsimler, liste sırasıyla.
+  static List<String> availableSeasons(int year, DateTime now) => [
+        for (final s in SeasonType.values)
+          if (!isPeriodInFuture(reportType: ReportType.mevsimlik, year: year, season: s, now: now)) s,
+      ];
+
+  /// Seçilebilecek yıllar (yeniden eskiye). Kış, başladığı aralığın ertesi yılıyla
+  /// anıldığından mevsimlik raporda aralık ayında gelecek yıl da listelenir.
+  static List<int> availableYears(String reportType, DateTime now) {
+    final hasNextYear =
+        reportType == ReportType.mevsimlik && availableSeasons(now.year + 1, now).isNotEmpty;
+    return [
+      if (hasNextYear) now.year + 1,
+      for (int i = 0; i < 5; i++) now.year - i,
+    ];
+  }
+
   /// Seçilen rapor türü ve dönemi için başlangıç ve bitiş tarih aralığını hesaplar.
   static ReportDateRange calculateDateRange({
     required String reportType,
@@ -127,6 +146,10 @@ class ReportService {
   }
 
   /// Firestore'dan sayfalanmış olarak ham kayıtları çeker.
+  ///
+  /// [serverOnly] true ise yalnızca sunucudan okunur; bağlantı yoksa hata fırlatır.
+  /// Varsayılan okuma çevrimdışıyken önbellekteki eksik (hatta boş) sonucu hatasız
+  /// döndürür; toplam hesaplayan veya kaydeden çağrılar bunu kullanmamalıdır.
   static Future<ReportFetchResult> fetchReportData({
     FirebaseFirestore? firestore,
     SolarRepository? repository,
@@ -135,6 +158,7 @@ class ReportService {
     required DateTime end,
     int pageSize = 500,
     int maxRecords = kMaxReportRecords,
+    bool serverOnly = false,
   }) async {
     final db = firestore ?? FirebaseFirestore.instance;
     final repo = repository ?? SolarRepository(paths: paths);
@@ -160,7 +184,9 @@ class ReportService {
         query = query.startAfterDocument(lastDocument);
       }
 
-      final QuerySnapshot<Map<String, dynamic>> pageSnapshot = await query.get();
+      final QuerySnapshot<Map<String, dynamic>> pageSnapshot = await query.get(
+        GetOptions(source: serverOnly ? Source.server : Source.serverAndCache),
+      );
       if (pageSnapshot.docs.isEmpty) break;
 
       allDocs.addAll(pageSnapshot.docs.map((doc) => doc.data()));
@@ -233,7 +259,7 @@ class ReportService {
     final List<List<DateTime>> missingRuns = [];
     for (final day in days) {
       final doc = summaries[dayKeyOf(day)];
-      if (doc != null) {
+      if (doc != null && isSummaryTrusted(doc, day)) {
         totals = totals + EnergyTotals.fromSummaryDoc(doc);
         summaryDays++;
       } else if (missingRuns.isNotEmpty &&
@@ -298,7 +324,29 @@ class ReportService {
   /// Tamamlanmış günlerin özetleri bir sonraki rapor için saklanır (Spark planında
   /// sunucu kodu olmadığından önbelleği uygulama doldurur). Geç gelen
   /// (cihazda bekletilmiş) ölçümler için gün bittikten sonra [settleTime] beklenir.
-  static const Duration settleTime = Duration(hours: 6);
+  ///
+  /// ESP32 tamponu önerilen aralıklarda en fazla 24 saat ölçüm tutar
+  /// (144 × 10 dk); kalan süre yeniden deneme ve gecikme payıdır.
+  static const Duration settleTime = Duration(hours: 48);
+
+  /// Bu andan önce yazılan özetler, çevrimdışı önbellekten eksik hesaplanmış
+  /// olabilir; bir kez ham veriden yeniden hesaplanıp üzerlerine yazılır.
+  static final DateTime trustedSince = DateTime.utc(2026, 12, 18);
+
+  /// Özeti kaydetmek için sunucu yanıtı en fazla bu kadar beklenir.
+  static const Duration saveTimeout = Duration(seconds: 10);
+
+  /// [day] gününün özet belgesi kullanılabilir mi? Gün kesinleşmeden veya
+  /// [trustedSince] öncesinde yazılmış özetler eksik olabilir.
+  static bool isSummaryTrusted(Map<String, dynamic> doc, DateTime day) {
+    final written = parseZdToDateTime(doc['guncelleme']);
+    if (written == null) return true;
+    return !written.isBefore(trustedSince) && !written.isBefore(_settledAt(day));
+  }
+
+  /// [day] gününün geç gelen ölçümler dahil kesinleştiği an.
+  static DateTime _settledAt(DateTime day) =>
+      day.add(const Duration(days: 1)).subtract(kPanelUtcOffset).add(settleTime);
 
   static Future<void> _saveCompletedDays(
     List<DateTime> run,
@@ -313,13 +361,16 @@ class ReportService {
       byDay.putIfAbsent(dayKeyOf(panelWallClock(t)), () => []).add(d);
     }
     for (final day in run) {
-      final dayEnd = day.add(const Duration(days: 1)).subtract(kPanelUtcOffset);
-      if (!dayEnd.add(settleTime).isBefore(now)) continue;
+      if (!_settledAt(day).isBefore(now)) continue;
       final key = dayKeyOf(day);
       final dayTotals = SolarRepository.summarizeBlocks(byDay[key] ?? const []);
       if (dayTotals.blockPowerSum < 0) continue;
       try {
-        await save(key, dayTotals);
+        await save(key, dayTotals).timeout(saveTimeout);
+      } on TimeoutException {
+        // Firestore yazması bağlantı yokken tamamlanmaz; rapor bunu beklemez.
+        debugPrint('Günlük özet kaydı zaman aşımına uğradı ($key).');
+        return;
       } catch (e) {
         debugPrint('Günlük özet kaydedilemedi ($key): $e');
       }
@@ -343,7 +394,7 @@ class ReportService {
     });
   }
 
-  /// Firestore'daki günlük özet belgelerini (belge kimliği = YYYY-MM-DD) okur.
+  /// Firestore'daki günlük özet belgelerini (belge kimliği = YYYY-MM-DD) sunucudan okur.
   static Future<Map<String, Map<String, dynamic>>> loadDailySummaries({
     required PanelPaths paths,
     FirebaseFirestore? firestore,
@@ -355,7 +406,7 @@ class ReportService {
         .gunlukRef(db)
         .where(FieldPath.documentId, isGreaterThanOrEqualTo: startKey)
         .where(FieldPath.documentId, isLessThanOrEqualTo: endKey)
-        .get();
+        .get(const GetOptions(source: Source.server));
     return {for (final d in snap.docs) d.id: d.data()};
   }
 

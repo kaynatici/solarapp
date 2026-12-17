@@ -43,7 +43,6 @@ class ReportsTab extends StatelessWidget {
   final VoidCallback onPickExcelEndDate;
 
   static const List<String> months = kMonths;
-  static const List<String> seasons = SeasonType.values;
 
   const ReportsTab({
     super.key,
@@ -80,7 +79,6 @@ class ReportsTab extends StatelessWidget {
     const Color kPrimary = Color(0xFF00897B);
     final Color kTextDark = isDark ? const Color(0xFFE0E0E0) : const Color(0xFF263238);
     final DateTime effectiveNow = now ?? DateTime.now();
-    final String currentSeason = ReportService.getCurrentSeason(effectiveNow);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -151,9 +149,7 @@ class ReportsTab extends StatelessWidget {
                         context: context,
                         label: 'Mevsim',
                         value: selectedSeason,
-                        options: reportYear == effectiveNow.year 
-                            ? seasons.sublist(0, seasons.indexOf(currentSeason) + 1)
-                            : seasons,
+                        options: ReportService.availableSeasons(reportYear, effectiveNow),
                         onChanged: (val) {
                           if (val != null) {
                             onSeasonChanged(val);
@@ -168,7 +164,9 @@ class ReportsTab extends StatelessWidget {
                       context: context,
                       label: 'Yıl',
                       value: reportYear.toString(),
-                      options: List.generate(5, (index) => (effectiveNow.year - index).toString()),
+                      options: ReportService.availableYears(selectedReportType, effectiveNow)
+                          .map((y) => y.toString())
+                          .toList(),
                       onChanged: (val) {
                         if (val != null) {
                           onYearChanged(val);

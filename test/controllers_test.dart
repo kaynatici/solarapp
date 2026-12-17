@@ -1,3 +1,4 @@
+import 'package:firebase_core/firebase_core.dart' show FirebaseException;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:solar_app/controllers/dashboard_settings.dart';
@@ -48,6 +49,40 @@ void main() {
       c.setYear(2025);
       expect(c.month, 4);
       expect(c.season, SeasonType.ilkbahar);
+    });
+
+    test('Seçili mevsim her ay listede bulunur; aralıkta başlayan kış seçilebilir', () {
+      for (var m = 1; m <= 12; m++) {
+        final now = DateTime(2026, m, 15);
+        expect(ReportService.availableSeasons(2026, now), contains(make(now: now).season), reason: '$m. ay');
+      }
+      final c = make(now: DateTime(2026, 12, 17));
+      c.setReportType(ReportType.mevsimlik);
+      c.setSeason(SeasonType.yaz);
+      c.setYear(2027);
+      expect(c.season, SeasonType.kis);
+      // Aylık raporda 2027 listede yoktur
+      c.setReportType(ReportType.aylik);
+      expect(c.year, 2026);
+      expect(c.month, 12);
+    });
+
+    test('Bağlantı yoksa rapor ve Excel anlaşılır hata verir, özet yazılmaz', () async {
+      final saved = <String>[];
+      Never offline() => throw FirebaseException(plugin: 'cloud_firestore', code: 'unavailable');
+      final c = ReportController(
+        clock: () => DateTime(2025, 3, 10),
+        birimFiyat: 2.0,
+        loadSummaries: (_, _) async => offline(),
+        rawLoaderFactory: ({required int maxRecords}) => (_, _) async => offline(),
+        saveSummary: (key, _) async => saved.add(key),
+      );
+      expect(await c.calculate(), ReportOutcome.error);
+      expect(c.errorMessage, contains('internet bağlantısı'));
+      expect(c.isCalculating, isFalse);
+      expect(await c.buildExcel(), isNull);
+      expect(c.excelErrorMessage, contains('internet bağlantısı'));
+      expect(saved, isEmpty);
     });
 
     test('Gelecek dönem için hesaplama yapılmaz', () async {

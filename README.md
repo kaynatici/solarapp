@@ -60,7 +60,7 @@ başarısız olursa yeni açılan hesap silinir.
 
 ## Geliştirme
 
-Gereksinimler: Flutter (stable), Node.js 22, pnpm, Java 21 (Firestore emülatörü için), `firebase-tools`.
+Gereksinimler: Flutter (stable), Node.js 22, pnpm, Java 25 (Firestore emülatörü için), `firebase-tools`.
 
 ```bash
 flutter pub get
@@ -96,7 +96,7 @@ açıkken gösterilir. FCM token kaydı ileride Blaze planına geçilirse diye k
 
 Raporlar önce `paneller/{panelId}/gunluk/{YYYY-MM-DD}` özetlerinden, özeti olmayan
 günleri ham ölçümlerden hesaplar. Ham veriden hesaplanan **tamamlanmış** günler
-(gün bittikten 6 saat sonra) uygulama tarafından özet olarak kaydedilir; böylece aynı
+(gün bittikten 48 saat sonra; cihazda bekleyen ölçümler gelsin diye) uygulama tarafından özet olarak kaydedilir; böylece aynı
 rapor ikinci kez yalnızca birkaç belge okur. Sonuç tamamen ham veriyle yapılan hesapla aynıdır.
 
 ### Beklenen üretim ve verim

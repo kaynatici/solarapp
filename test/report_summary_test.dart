@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -151,11 +152,11 @@ void main() {
       expect(result.totals.hasData, isFalse);
     });
 
-    test('Ham veriden hesaplanan tamamlanmış günler önbelleğe yazılır; bugün ve dün yazılmaz', () async {
+    test('Ham veriden hesaplanan kesinleşen günler önbelleğe yazılır; son 48 saatte bitenler yazılmaz', () async {
       final saved = <String, EnergyTotals>{};
       await ReportService.fetchReportSummary(
         range: range,
-        now: trt(2025, 1, 6, 3), // 05 Ocak gece yarısından yalnızca 3 saat sonra
+        now: trt(2025, 1, 7, 3), // 05 Ocak biteli 27 saat, 04 Ocak biteli 51 saat oldu
         loadSummaries: (_, _) async => {
           '2025-01-01': {'blokGucToplami': 600.0, 'blokSayisi': 2, 'kayitSayisi': 2},
         },
@@ -219,11 +220,97 @@ void main() {
         },
         saveSummary: (key, _) async => saved.add(key),
       );
-      // 6 Ocak bugün (kaydedilmez), 3 Ocak sınıra takıldı
-      expect(saved, ['2025-01-01', '2025-01-02', '2025-01-04', '2025-01-05']);
+      // 4-5 Ocak henüz kesinleşmedi, 6 Ocak bugün, 3 Ocak sınıra takıldı
+      expect(saved, ['2025-01-01', '2025-01-02']);
       expect(result.rawDays, 6);
       expect(result.limitReached, isTrue);
       expect(result.totals.blockCount, 6);
+    });
+
+    test('Gün kesinleşmeden veya eski sürümle yazılmış özet yeniden hesaplanıp düzeltilir', () async {
+      int ms(DateTime t) => t.millisecondsSinceEpoch;
+      Map<String, dynamic> ozet(DateTime yazilma) =>
+          {'blokGucToplami': 0.0, 'blokSayisi': 0, 'kayitSayisi': 0, 'guncelleme': ms(yazilma)};
+      final saved = <String, EnergyTotals>{};
+      final result = await ReportService.fetchReportSummary(
+        range: ReportDateRange(start: DateTime(2026, 12, 15), end: DateTime(2026, 12, 18, 23, 59, 59)),
+        now: trt(2026, 12, 25),
+        loadSummaries: (_, _) async => {
+          '2026-12-15': ozet(trt(2026, 12, 18, 12)), // kesinleştikten sonra: geçerli
+          '2026-12-16': ozet(trt(2026, 12, 17, 8)), // gün bittikten 8 saat sonra: erken
+          '2026-12-17': ozet(trt(2026, 12, 20, 1)), // geçerli
+          '2026-12-18': ozet(trt(2026, 12, 20, 23)), // 47 saat sonra: erken
+        },
+        loadRaw: (start, _) async =>
+            ReportFetchResult(docs: [olcum(start.add(const Duration(hours: 12)), 60)], limitReached: false),
+        saveSummary: (key, totals) async => saved[key] = totals,
+      );
+      expect(result.summaryDays, 2);
+      expect(saved.keys, ['2026-12-16', '2026-12-18']);
+      expect(saved['2026-12-16']!.blockPowerSum, 60);
+    });
+
+    test('trustedSince öncesinde yazılan özet kullanılmaz', () {
+      final day = DateTime.utc(2026, 12, 1);
+      expect(
+        ReportService.isSummaryTrusted({'guncelleme': DateTime.utc(2026, 12, 10).millisecondsSinceEpoch}, day),
+        isFalse,
+      );
+      expect(
+        ReportService.isSummaryTrusted({'guncelleme': DateTime.utc(2026, 12, 20).millisecondsSinceEpoch}, day),
+        isTrue,
+      );
+    });
+
+    test('Ham veri okunamazsa hata iletilir ve hiçbir özet yazılmaz', () async {
+      final saved = <String>[];
+      await expectLater(
+        ReportService.fetchReportSummary(
+          range: range,
+          now: trt(2025, 2, 10),
+          loadSummaries: (_, _) async => throw Exception('unavailable'),
+          loadRaw: (_, _) async => throw Exception('unavailable'),
+          saveSummary: (key, _) async => saved.add(key),
+        ),
+        throwsException,
+      );
+      expect(saved, isEmpty);
+    });
+
+    testWidgets('Tamamlanmayan özet yazması raporu bekletmez', (tester) async {
+      ReportSummaryResult? result;
+      unawaited(ReportService.fetchReportSummary(
+        range: range,
+        now: now,
+        loadSummaries: (_, _) async => {},
+        loadRaw: (start, _) async => ReportFetchResult(
+          docs: [olcum(start.add(const Duration(hours: 12)), 60)],
+          limitReached: false,
+        ),
+        saveSummary: (_, _) => Completer<void>().future,
+      ).then((r) => result = r));
+      await tester.pump();
+      expect(result, isNull);
+      await tester.pump(ReportService.saveTimeout + const Duration(seconds: 1));
+      expect(result?.rawDays, 6);
+    });
+  });
+
+  group('Mevsim ve yıl seçenekleri', () {
+    test('Aralıkta yılın tüm mevsimleri ve yeni başlayan kış seçilebilir', () {
+      final now = DateTime(2026, 12, 17);
+      expect(ReportService.availableSeasons(2026, now), SeasonType.values);
+      expect(ReportService.availableSeasons(2027, now), [SeasonType.kis]);
+      expect(ReportService.availableYears(ReportType.mevsimlik, now), [2027, 2026, 2025, 2024, 2023, 2022]);
+      expect(ReportService.availableYears(ReportType.aylik, now).first, 2026);
+    });
+
+    test('Yıl içinde yalnızca başlamış mevsimler seçilebilir', () {
+      expect(ReportService.availableSeasons(2026, DateTime(2026, 1, 15)), [SeasonType.kis]);
+      expect(ReportService.availableSeasons(2026, DateTime(2026, 7, 1)),
+          [SeasonType.kis, SeasonType.ilkbahar, SeasonType.yaz]);
+      expect(ReportService.availableSeasons(2025, DateTime(2026, 1, 15)), SeasonType.values);
+      expect(ReportService.availableYears(ReportType.mevsimlik, DateTime(2026, 7, 1)).first, 2026);
     });
   });
 }

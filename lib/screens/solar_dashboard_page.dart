@@ -137,7 +137,7 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
         startKey: startKey,
         endKey: endKey,
       ),
-      rawLoaderFactory: _rawLoader,
+      rawLoaderFactory: ({required int maxRecords}) => _rawLoader(maxRecords: maxRecords, serverOnly: true),
       saveSummary: _panel.eskiYol
           ? null
           : (dayKey, totals) => ReportService.saveDailySummary(paths: _panelPaths, dayKey: dayKey, totals: totals),
@@ -173,11 +173,12 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
   }
 
   /// Ham ölçümleri sayfalı ve en fazla [maxRecords] kayıtla okuyan yükleyici.
-  RawRangeLoader _rawLoader({required int maxRecords}) => (start, end) => ReportService.fetchReportData(
+  RawRangeLoader _rawLoader({required int maxRecords, bool serverOnly = false}) => (start, end) => ReportService.fetchReportData(
         repository: _repository,
         start: start,
         end: end,
         maxRecords: maxRecords,
+        serverOnly: serverOnly,
       );
 
   void _onControllerChanged() {
