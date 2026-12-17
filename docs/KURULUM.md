@@ -144,6 +144,9 @@ güncellenir. Örnek bir ölçüm yazması:
  "currentDocument":{"exists":false}}
 ```
 
+Bekletilen ölçümler, ait oldukları gün bittikten sonra en geç 48 saat içinde gönderilmelidir;
+uygulama günlük özeti bu süre sonunda kesinleştirir.
+
 Kurallar reddederse HTTP 403 döner: değerlerden biri aralık dışında veya panel kaydı eksiktir.
 
 ## Sorun giderme

@@ -1,3 +1,4 @@
+import 'package:firebase_core/firebase_core.dart' show FirebaseException;
 import 'package:flutter/foundation.dart';
 
 import '../models/report_constants.dart';
@@ -43,6 +44,7 @@ class ReportController extends ChangeNotifier {
     final now = _clock();
     _year = now.year;
     _month = now.month;
+    _season = ReportService.getCurrentSeason(now);
     _excelStart = now;
     _excelEnd = now;
   }
@@ -51,7 +53,7 @@ class ReportController extends ChangeNotifier {
   String _reportType = ReportType.aylik;
   late int _year;
   late int _month;
-  String _season = SeasonType.ilkbahar;
+  late String _season;
 
   String get reportType => _reportType;
   int get year => _year;
@@ -60,22 +62,26 @@ class ReportController extends ChangeNotifier {
 
   void setReportType(String type) {
     _reportType = type;
+    _clampPeriod();
     _clearResult();
     notifyListeners();
   }
 
-  /// Yıl değişince, içinde bulunulan yıl seçildiyse ay ve mevsim bugünü geçmeyecek şekilde kısılır.
   void setYear(int year) {
     _year = year;
-    final now = _clock();
-    if (year == now.year) {
-      if (_month > now.month) _month = now.month;
-      final seasons = SeasonType.values;
-      final current = seasons.indexOf(ReportService.getCurrentSeason(now));
-      if (seasons.indexOf(_season) > current) _season = seasons[current];
-    }
+    _clampPeriod();
     _clearResult();
     notifyListeners();
+  }
+
+  /// Yıl, ay ve mevsimi açılır listelerde bulunan (başlamış) dönemlere kısar.
+  void _clampPeriod() {
+    final now = _clock();
+    final latestYear = ReportService.availableYears(_reportType, now).first;
+    if (_year > latestYear) _year = latestYear;
+    if (_year == now.year && _month > now.month) _month = now.month;
+    final seasons = ReportService.availableSeasons(_year, now);
+    if (seasons.isNotEmpty && !seasons.contains(_season)) _season = seasons.last;
   }
 
   void setMonth(int month) {
@@ -166,13 +172,18 @@ class ReportController extends ChangeNotifier {
       if (!hasData) return ReportOutcome.noData;
       return limitReached ? ReportOutcome.limitReached : ReportOutcome.ok;
     } catch (e) {
-      errorMessage = 'Hata: $e';
+      errorMessage = _isOffline(e) ? _offlineMessage : 'Hata: $e';
       return ReportOutcome.error;
     } finally {
       isCalculating = false;
       notifyListeners();
     }
   }
+
+  static const String _offlineMessage =
+      'Sunucuya ulaşılamadı. Raporlar için internet bağlantısı gerekir.';
+
+  static bool _isOffline(Object e) => e is FirebaseException && e.code == 'unavailable';
 
   // ---- Excel dışa aktarma ----
   late DateTime _excelStart;
@@ -221,7 +232,7 @@ class ReportController extends ChangeNotifier {
       }
       return ExcelExport(bytes: bytes, fileName: excelFileName, limitReached: result.limitReached);
     } catch (e) {
-      excelErrorMessage = 'Excel oluşturulurken hata: $e';
+      excelErrorMessage = _isOffline(e) ? _offlineMessage : 'Excel oluşturulurken hata: $e';
       return null;
     } finally {
       isExportingExcel = false;

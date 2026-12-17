@@ -95,6 +95,24 @@ void main() {
       expect(find.text('Mevsim'), findsNothing);
     });
 
+    testWidgets('Aralıkta mevsimlik rapor açılır ve geçmiş mevsimler listelenir', (tester) async {
+      tester.view.physicalSize = const Size(1200, 3000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      await tester.pumpWidget(createWidgetUnderTest(
+        selectedReportType: ReportType.mevsimlik,
+        selectedSeason: SeasonType.ilkbahar,
+        reportMonth: 12,
+        now: DateTime(2026, 12, 17),
+      ));
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.text(SeasonType.ilkbahar));
+      await tester.pumpAndSettle();
+      expect(find.text(SeasonType.yaz), findsWidgets);
+      expect(find.text(SeasonType.sonbahar), findsWidgets);
+    });
+
     // Senaryo 2: Hesaplanıyor durumunda buton devre dışı / spinner
     testWidgets('Senaryo 2: Hesaplanıyor durumunda buton devre dışı/spinner', (tester) async {
       tester.view.physicalSize = const Size(1200, 3000);
