@@ -1,3 +1,4 @@
+import '../models/report_constants.dart' show kDataDelayThresholdMinutes;
 import '../models/solar_data.dart';
 import '../services/live_series_service.dart';
 
@@ -52,6 +53,25 @@ class LiveStats {
       }
     }
     return series.sublist(lo);
+  }
+
+  /// Üretim durdu sayılması için gereken en düşük ışınım (W/m²).
+  static const double stoppedMinIrradiance = 200;
+
+  /// Bu gücün (W) altı "üretim yok" sayılır; sensör sapması sıfırdan biraz farklı olabilir.
+  static const double stoppedMaxWatts = 0.01;
+
+  /// Güneş varken panel en az ~10 dakikadır güç üretmiyorsa son ışınımı, değilse
+  /// null döner. Son 20 dakikadaki ölçümlerin tümüne bakar; böylece geçici tek
+  /// bir ölçüm uyarı üretmez. Işınım sensörü veri göndermiyorsa karar verilemez.
+  static double? stoppedIrradiance(List<SolarData> series, DateTime now) {
+    if (series.isEmpty) return null;
+    final latest = series.last;
+    if (now.difference(latest.time).inMinutes >= kDataDelayThresholdMinutes) return null;
+    final recent = lastWindow(series, latest.time, const Duration(minutes: 20));
+    if (latest.time.difference(recent.first.time) < const Duration(minutes: 9)) return null;
+    final stopped = recent.every((d) => (d.isinim ?? 0) >= stoppedMinIrradiance && d.guc.abs() <= stoppedMaxWatts);
+    return stopped ? latest.isinim : null;
   }
 
   /// Son ölçümden yaklaşık [ago] önceki ölçüm. Ölçüm seyrekse ya da o civarda

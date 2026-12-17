@@ -11,7 +11,10 @@ class PerformanceCard extends StatelessWidget {
   final PerformanceState state;
   final Future<void> Function()? onResetCalibration;
 
-  const PerformanceCard({super.key, required this.state, this.onResetCalibration});
+  /// Ayarlar'daki "Güç Düşüşü Uyarısı": kapalıysa düşük verim uyarısı gizlenir.
+  final bool showLowWarning;
+
+  const PerformanceCard({super.key, required this.state, this.onResetCalibration, this.showLowWarning = true});
 
   static Color ratioColor(double r) {
     if (r < PerformanceState.lowRatio) return Colors.red.shade600;
@@ -77,7 +80,7 @@ class PerformanceCard extends StatelessWidget {
     final today = state.todayRatio;
     final recent = state.hours.where((h) => h.ratio != null).toList();
     final shown = recent.length > 12 ? recent.sublist(recent.length - 12) : recent;
-    final low = state.lowEfficiencyRatio;
+    final low = showLowWarning ? state.lowEfficiencyRatio : null;
     return [
       if (low != null) ...[
         Container(

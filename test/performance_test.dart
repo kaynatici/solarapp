@@ -159,6 +159,25 @@ void main() {
     expect(find.textContaining('beklenenin %50'), findsOneWidget);
     expect(find.byTooltip('Kalibrasyonu sıfırla'), findsOneWidget);
 
+    // "Güç Düşüşü Uyarısı" kapalıyken uyarı gizlenir, oran görünmeye devam eder
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: PerformanceCard(
+            showLowWarning: false,
+            state: PerformanceState.from(
+              {'kalibrasyon': {'a': 1.5, 'b': 1.0}},
+              [for (var h = 12; h <= 14; h++) saat(trt(2026, 6, 1, h), guc: 0.45, isinim: 600)],
+              today: today,
+              now: now,
+            ),
+          ),
+        ),
+      ),
+    ));
+    expect(find.textContaining('beklenenin %50'), findsNothing);
+    expect(find.text('%50'), findsOneWidget);
+
     await tester.pumpWidget(MaterialApp(
       home: Scaffold(
         body: PerformanceCard(

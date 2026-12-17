@@ -23,8 +23,6 @@ void main() {
                 notifyConnectivity: true,
                 notifyFirebaseDelay: true,
                 notifyUretimDurdu: true,
-                notifyKusPisleme: true,
-                notifyTozPisleme: true,
                 onNotifyChanged: (key, value) => changedSettings[key] = value,
                 onClearCache: () {},
                 cacheSizeStr: '2.5 MB',
@@ -41,8 +39,8 @@ void main() {
         ),
       );
 
-      // Toplam 7 switch bulunmalı (1 tema + 6 bildirim)
-      expect(find.byType(Switch), findsNWidgets(7));
+      // Toplam 5 switch bulunmalı (1 tema + 4 bildirim)
+      expect(find.byType(Switch), findsNWidgets(5));
 
       // 1. Tema Switch'i
       final temaSwitch = find.widgetWithText(ListTile, 'Koyu Tema');
@@ -75,17 +73,9 @@ void main() {
       await tester.pump();
       expect(changedSettings['notifyUretimDurdu'], isFalse);
 
-      // 6. notifyKusPisleme
-      final kusTile = find.widgetWithText(ListTile, 'Kuş Pisleme Uyarısı');
-      await tester.tap(find.descendant(of: kusTile, matching: find.byType(Switch)));
-      await tester.pump();
-      expect(changedSettings['notifyKusPisleme'], isFalse);
-
-      // 7. notifyTozPisleme
-      final tozTile = find.widgetWithText(ListTile, 'Panel Tozlanma Uyarısı');
-      await tester.tap(find.descendant(of: tozTile, matching: find.byType(Switch)));
-      await tester.pump();
-      expect(changedSettings['notifyTozPisleme'], isFalse);
+      // Karşılığı olmayan düğmeler kaldırıldı
+      expect(find.textContaining('Kuş Pisleme'), findsNothing);
+      expect(find.textContaining('Tozlanma'), findsNothing);
     });
 
     testWidgets('Sistem bilgileri ve durum metinleri çevrimiçi (isOffline: false) iken doğru gösterilir', (WidgetTester tester) async {
@@ -100,8 +90,6 @@ void main() {
                 notifyConnectivity: true,
                 notifyFirebaseDelay: true,
                 notifyUretimDurdu: true,
-                notifyKusPisleme: true,
-                notifyTozPisleme: true,
                 onNotifyChanged: (key, value) {},
                 onClearCache: () {},
                 cacheSizeStr: '3.4 MB',
@@ -146,8 +134,6 @@ void main() {
                 notifyConnectivity: false,
                 notifyFirebaseDelay: false,
                 notifyUretimDurdu: false,
-                notifyKusPisleme: false,
-                notifyTozPisleme: false,
                 onNotifyChanged: (key, value) {},
                 onClearCache: () {},
                 cacheSizeStr: '0 KB',
@@ -197,8 +183,6 @@ void main() {
                 notifyConnectivity: true,
                 notifyFirebaseDelay: true,
                 notifyUretimDurdu: true,
-                notifyKusPisleme: true,
-                notifyTozPisleme: true,
                 onNotifyChanged: (key, value) {},
                 onClearCache: () => clearCacheCalled = true,
                 cacheSizeStr: '100 KB',

@@ -44,6 +44,7 @@ import '../widgets/pulsing_ring_icon.dart';
 import '../services/performance_service.dart';
 import '../widgets/performance_section.dart';
 import '../widgets/scale_button.dart';
+import '../utils/live_stats.dart';
 import '../utils/unit_format.dart';
 import '../widgets/birim_fiyat_dialog.dart';
 
@@ -1145,8 +1146,6 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
       notifyConnectivity: _settings.notify('notifyConnectivity'),
       notifyFirebaseDelay: _settings.notify('notifyFirebaseDelay'),
       notifyUretimDurdu: _settings.notify('notifyUretimDurdu'),
-      notifyKusPisleme: _settings.notify('notifyKusPisleme'),
-      notifyTozPisleme: _settings.notify('notifyTozPisleme'),
       onNotifyChanged: _onNotificationSettingChanged,
       onClearCache: _clearCache,
       cacheSizeStr: cacheSizeStr,
@@ -1213,8 +1212,6 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
       if (!_settings.notify('notifyGerilimDusuk') && kategori == 'gerilim_dusuk') continue;
       if (!_settings.notify('notifyGerilimYuksek') && kategori == 'gerilim_yuksek') continue;
       if (!_settings.notify('notifyUretimDurdu') && kategori == 'uretim_durdu') continue;
-      if (!_settings.notify('notifyKusPisleme') && kategori == 'kus_pisleme') continue;
-      if (!_settings.notify('notifyTozPisleme') && kategori == 'toz_pisleme') continue;
       if (!_settings.notify('notifyConnectivity') && (kategori == 'baglanti' || kategori == 'baglanti_kesintisi')) {
         continue;
       }
@@ -1282,6 +1279,20 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
         title: 'Veri akışı gecikiyor (son veri: ${delay.inMinutes} dk önce).',
         subtitle: 'Cihazdan veya Firebase üzerinden yeni veri bekleniyor.',
         color: Colors.orange,
+        onClose: null,
+      ));
+    }
+
+    // 4. Güneş varken panel güç üretmiyor
+    final double? stoppedIrradiance =
+        _settings.notify('notifyUretimDurdu') ? LiveStats.stoppedIrradiance(_liveRawSeries, now) : null;
+    if (stoppedIrradiance != null) {
+      warningWidgets.add(_warningBanner(
+        icon: Icons.power_off_rounded,
+        title: 'Panel güç üretmiyor.',
+        subtitle: 'Işınım ${stoppedIrradiance.toStringAsFixed(0)} W/m², ama güç 0. '
+            'Panel kablosunu, yükü ve akım sensörünü kontrol edin.',
+        color: Colors.red,
         onClose: null,
       ));
     }
@@ -1574,6 +1585,7 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
     return PerformanceSection(
       panelDocStream: _repository.panelDocStream(),
       loadHours: _performanceService.refresh,
+      showLowWarning: _settings.notify('notifyPowerDrop'),
       onResetCalibration: _performanceService.resetCalibration,
     );
   }

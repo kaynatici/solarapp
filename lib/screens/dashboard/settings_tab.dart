@@ -10,8 +10,6 @@ class SettingsTab extends StatelessWidget {
   final bool notifyConnectivity;
   final bool notifyFirebaseDelay;
   final bool notifyUretimDurdu;
-  final bool notifyKusPisleme;
-  final bool notifyTozPisleme;
   final void Function(String key, bool value) onNotifyChanged;
 
   final VoidCallback onClearCache;
@@ -40,8 +38,6 @@ class SettingsTab extends StatelessWidget {
     required this.notifyConnectivity,
     required this.notifyFirebaseDelay,
     required this.notifyUretimDurdu,
-    required this.notifyKusPisleme,
-    required this.notifyTozPisleme,
     required this.onNotifyChanged,
     required this.onClearCache,
     required this.cacheSizeStr,
@@ -95,7 +91,7 @@ class SettingsTab extends StatelessWidget {
             _buildSettingRow(
               context: context,
               title: 'Güç Düşüşü Uyarısı',
-              subtitle: 'Üretim %90 altına düştüğünde uyar',
+              subtitle: 'Verim 3 güneşli saat boyunca %70 altında kalırsa uyar',
               trailing: Switch(
                 value: notifyPowerDrop,
                 activeThumbColor: kPrimary,
@@ -128,33 +124,11 @@ class SettingsTab extends StatelessWidget {
             _buildSettingRow(
               context: context,
               title: 'Panel Üretim Durdu Uyarısı',
-              subtitle: 'Işıma varken güç 0 olduğunda uyar',
+              subtitle: 'Güneş varken panel en az 10 dakika güç üretmezse uyar',
               trailing: Switch(
                 value: notifyUretimDurdu,
                 activeThumbColor: kPrimary,
                 onChanged: (v) => onNotifyChanged('notifyUretimDurdu', v),
-              ),
-            ),
-            const Divider(height: 1, indent: 16, endIndent: 16),
-            _buildSettingRow(
-              context: context,
-              title: 'Kuş Pisleme Uyarısı',
-              subtitle: 'Kuş pisleme kaynaklı gölgelenmede uyar',
-              trailing: Switch(
-                value: notifyKusPisleme,
-                activeThumbColor: kPrimary,
-                onChanged: (v) => onNotifyChanged('notifyKusPisleme', v),
-              ),
-            ),
-            const Divider(height: 1, indent: 16, endIndent: 16),
-            _buildSettingRow(
-              context: context,
-              title: 'Panel Tozlanma Uyarısı',
-              subtitle: 'Tozlanma verim kaybı %6 aştığında uyar',
-              trailing: Switch(
-                value: notifyTozPisleme,
-                activeThumbColor: kPrimary,
-                onChanged: (v) => onNotifyChanged('notifyTozPisleme', v),
               ),
             ),
           ],
