@@ -9,6 +9,19 @@ class DisplayQuantity {
   String toString() => '${value.toStringAsFixed(decimals)} $unit';
 }
 
+/// Birim fiyat: en az iki, gerekirse dört ondalık (ör. "2.50 TL/kWh", "2.5937 TL/kWh").
+String birimFiyatText(double v) {
+  final s = v.toStringAsFixed(4).replaceFirst(RegExp(r'0{1,2}$'), '');
+  return '$s TL/kWh';
+}
+
+/// Kullanıcının yazdığı birim fiyatı okur ("2,59" veya "2.59"); 0'dan büyük ve
+/// en fazla 1000 değilse null döner (Firestore kuralıyla aynı üst sınır).
+double? parseBirimFiyat(String text) {
+  final v = double.tryParse(text.trim().replaceAll(',', '.'));
+  return v != null && v > 0 && v <= 1000 ? v : null;
+}
+
 /// Bu değerin altındaki V, A, W ve Wh değerleri binde birlik birimle (mV, mA, mW, mWh)
 /// gösterilir; aksi halde "0.00" gibi yuvarlanıp kaybolurlar.
 const double kMilliThreshold = 0.1;

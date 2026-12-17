@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
@@ -24,6 +25,19 @@ class PanelRepository {
         .get();
 
     return snapshot.docs.map((doc) => Panel.fromFirestore(doc)).toList();
+  }
+
+  /// Panelin elektrik birim fiyatını (TL/kWh) kaydeder; tüm üyeler aynı fiyatı görür.
+  ///
+  /// Sunucu onayladıysa true; bağlantı yoksa false döner ve Firestore kaydı
+  /// bağlantı gelince gönderir.
+  Future<bool> saveBirimFiyat(String panelId, double value) async {
+    try {
+      await _db.collection('paneller').doc(panelId).update({'birimFiyat': value}).timeout(const Duration(seconds: 8));
+      return true;
+    } on TimeoutException {
+      return false;
+    }
   }
 
   /// Aktif paneli belirleyen saf fonksiyon.

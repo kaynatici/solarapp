@@ -88,6 +88,18 @@ class Panel {
   /// varsayılan [kBirimFiyat] kullanılır.
   double get gecerliBirimFiyat => birimFiyat > 0 ? birimFiyat : kBirimFiyat;
 
+  Panel withBirimFiyat(double value) => Panel(
+        id: id,
+        ad: ad,
+        enlem: enlem,
+        boylam: boylam,
+        birimFiyat: value,
+        olcumAraligiDk: olcumAraligiDk,
+        uyeUidler: uyeUidler,
+        olusturmaTarihi: olusturmaTarihi,
+        eskiYol: eskiYol,
+      );
+
   bool get _hasLocation => enlem != 0 || boylam != 0;
 
   bool isMember(String? uid) => uid != null && uyeUidler.contains(uid);

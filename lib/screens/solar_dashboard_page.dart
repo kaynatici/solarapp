@@ -44,6 +44,8 @@ import '../widgets/pulsing_ring_icon.dart';
 import '../services/performance_service.dart';
 import '../widgets/performance_section.dart';
 import '../widgets/scale_button.dart';
+import '../utils/unit_format.dart';
+import '../widgets/birim_fiyat_dialog.dart';
 
 
 class SolarDashboardPage extends StatefulWidget {
@@ -53,6 +55,9 @@ class SolarDashboardPage extends StatefulWidget {
   final void Function(Panel panel)? onPanelChanged;
   final FcmService? fcmService;
   final Future<bool> Function()? internetChecker;
+
+  /// Birim fiyatı kaydeder ve [panel]'i günceller (bkz. [PanelRepository.saveBirimFiyat]).
+  final Future<bool> Function(double value)? onSaveBirimFiyat;
 
   /// Ayarlar sekmesindeki "Cihaz Ekle" için; verilmezse seçenek gizlenir.
   final Future<void> Function()? onAddDevice;
@@ -65,6 +70,7 @@ class SolarDashboardPage extends StatefulWidget {
     this.onPanelChanged,
     this.fcmService,
     this.internetChecker,
+    this.onSaveBirimFiyat,
     this.onAddDevice,
   });
 
@@ -174,6 +180,22 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
       _fcmService.setupFCM();
     }
     _connectivityTimer = Timer.periodic(const Duration(seconds: 10), (_) => _checkInternetConnection());
+  }
+
+  double get _birimFiyat => (widget.panel ?? _panel).gecerliBirimFiyat;
+
+  @override
+  void didUpdateWidget(covariant SolarDashboardPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _reports.birimFiyat = _birimFiyat;
+  }
+
+  Future<void> _editBirimFiyat() async {
+    final saved = await showBirimFiyatDialog(context, current: _birimFiyat, onSave: widget.onSaveBirimFiyat!);
+    if (saved == null) return;
+    _showSnack(saved
+        ? 'Birim fiyat kaydedildi.'
+        : 'Sunucuya ulaşılamadı. Birim fiyat, bağlantı gelince kaydedilecek.');
   }
 
   /// Ham ölçümleri sayfalı ve en fazla [maxRecords] kayıtla okuyan yükleyici.
@@ -1136,6 +1158,9 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
       userUid: FirebaseAuth.instance.currentUser?.uid,
       onLogout: _showLogoutDialog,
       onAddDevice: widget.onAddDevice,
+      birimFiyatStr: birimFiyatText(_birimFiyat) +
+          ((widget.panel ?? _panel).birimFiyat > 0 ? '' : ' (varsayılan)'),
+      onEditBirimFiyat: widget.onSaveBirimFiyat == null || _panel.eskiYol ? null : _editBirimFiyat,
     );
   }
 
@@ -1534,7 +1559,7 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
       children: [
         LiveTab(
           series: _liveRawSeries,
-          birimFiyat: _panel.gecerliBirimFiyat,
+          birimFiyat: _birimFiyat,
           intervalMinutes: _panel.olcumAraligiDk > 0 ? _panel.olcumAraligiDk : kMeasurementIntervalMinutes,
         ),
         const SizedBox(height: 16),

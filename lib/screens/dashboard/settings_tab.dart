@@ -28,6 +28,10 @@ class SettingsTab extends StatelessWidget {
   final VoidCallback onLogout;
   final VoidCallback? onAddDevice;
 
+  /// Gelir hesabında kullanılan fiyat metni; [onEditBirimFiyat] null ise gösterilmez.
+  final String birimFiyatStr;
+  final VoidCallback? onEditBirimFiyat;
+
   const SettingsTab({
     super.key,
     required this.isDark,
@@ -49,6 +53,8 @@ class SettingsTab extends StatelessWidget {
     this.userUid,
     required this.onLogout,
     this.onAddDevice,
+    this.birimFiyatStr = '',
+    this.onEditBirimFiyat,
   });
 
   @override
@@ -153,6 +159,24 @@ class SettingsTab extends StatelessWidget {
             ),
           ],
         ),
+
+        if (onEditBirimFiyat != null)
+          _buildSettingsSection(
+            context: context,
+            title: 'Gelir Hesabı',
+            icon: Icons.payments_outlined,
+            isDark: isDark,
+            children: [
+              ListTile(
+                title: Text('Elektrik Birim Fiyatı', style: TextStyle(color: kTextDark, fontWeight: FontWeight.bold)),
+                subtitle: Text(birimFiyatStr, style: TextStyle(color: kSubText)),
+                trailing: TextButton(
+                  onPressed: onEditBirimFiyat,
+                  child: const Text('DEĞİŞTİR', style: TextStyle(color: kPrimary, fontWeight: FontWeight.bold)),
+                ),
+              ),
+            ],
+          ),
 
         // 3. VERİ VE CACHE
         _buildSettingsSection(

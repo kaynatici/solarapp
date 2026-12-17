@@ -243,6 +243,20 @@ class _AuthGateState extends State<AuthGate> {
     }
   }
 
+  Future<bool> _saveBirimFiyat(double value) async {
+    final id = _selectedPanel!.id;
+    final confirmed = await _panelRepo.saveBirimFiyat(id, value);
+    if (!mounted) return confirmed;
+    Panel apply(Panel p) => p.id == id ? p.withBirimFiyat(value) : p;
+    setState(() {
+      _userPanels = _userPanels.map(apply).toList();
+      _selectedPanel = apply(_selectedPanel!);
+    });
+    final prefs = await SharedPreferences.getInstance();
+    await _panelRepo.saveCachedPanels(prefs, widget.user.uid, _userPanels);
+    return confirmed;
+  }
+
   Future<void> _addDevice() async {
     // Başarılı eklemede AuthService.uyelikDegisti tetiklenir ve paneller yeniden yüklenir
     await showAddDeviceDialog(context, authService: widget.authService);
@@ -276,6 +290,7 @@ class _AuthGateState extends State<AuthGate> {
         userPanels: _userPanels,
         fcmService: _sessionFcmService,
         onAddDevice: _addDevice,
+        onSaveBirimFiyat: _saveBirimFiyat,
         onPanelChanged: (newPanel) async {
           final prefs = await SharedPreferences.getInstance();
           await _panelRepo.setSelectedPanelId(prefs, newPanel.id);
