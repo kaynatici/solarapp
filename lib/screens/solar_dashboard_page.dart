@@ -713,7 +713,7 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
       final bool isDataDelayed = isDataStale(latestData, now,
           latitude: _panel.konumEnlem, longitude: _panel.konumBoylam);
 
-      // Çevrimdışıyken eldeki son veriler, durum kartında "Bağlı değil" ile gösterilir
+      // Çevrimdışıyken eldeki son veriler, üstteki uyarıyla birlikte gösterilir
       final bool showWaitingScreen = errorMessage != null || history.isEmpty;
 
       if (isLoading) {
@@ -1534,12 +1534,8 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
       children: [
         LiveTab(
           series: _liveRawSeries,
-          isOffline: isOffline,
-          errorMessage: errorMessage,
           birimFiyat: _panel.gecerliBirimFiyat,
           intervalMinutes: _panel.olcumAraligiDk > 0 ? _panel.olcumAraligiDk : kMeasurementIntervalMinutes,
-          latitude: _panel.konumEnlem,
-          longitude: _panel.konumBoylam,
         ),
         const SizedBox(height: 16),
         if (!_panel.eskiYol) _performanceSection(),

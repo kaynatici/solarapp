@@ -9,53 +9,26 @@ import '../../utils/live_stats.dart';
 import '../../widgets/fade_slide.dart';
 import '../../widgets/live/live_cards.dart';
 
-/// Anlık sayfa: sistem durumu, şu anki güç, bugünkü enerji ve gruplanmış ölçümler.
+/// Anlık sayfa: şu anki güç, bugünkü enerji ve gruplanmış ölçümler.
 ///
 /// Tüm değerler ham (ortalamasız) ölçümlerden hesaplanır; [series] zamana göre
 /// artan sıralı olmalıdır.
 class LiveTab extends StatefulWidget {
   final List<SolarData> series;
-  final bool isOffline;
-  final String? errorMessage;
   final double birimFiyat;
   final int intervalMinutes;
   final DateTime Function()? clock;
-  final double latitude;
-  final double longitude;
 
   const LiveTab({
     super.key,
     required this.series,
-    this.isOffline = false,
-    this.errorMessage,
     this.birimFiyat = kBirimFiyat,
     this.intervalMinutes = kMeasurementIntervalMinutes,
     this.clock,
-    this.latitude = kPanelLatitude,
-    this.longitude = kPanelLongitude,
   });
 
   /// Ölçüm kartlarının sütun sayısı.
   static int metricColumns(double width) => UiGrid.columnsFor(width, 3);
-
-  /// Durum şeridinin göstereceği durum.
-  static LiveState stateFor({
-    required SolarData? latest,
-    required DateTime now,
-    required bool isOffline,
-    required String? errorMessage,
-    double latitude = kPanelLatitude,
-    double longitude = kPanelLongitude,
-  }) {
-    if (errorMessage != null) return LiveState.error;
-    if (isOffline) return LiveState.offline;
-    if (latest == null) return LiveState.noData;
-    if (isNightMode(latest, now, latitude: latitude, longitude: longitude)) return LiveState.night;
-    if (isDataStale(latest, now, latitude: latitude, longitude: longitude)) {
-      return now.difference(latest.time) < const Duration(hours: 1) ? LiveState.delayed : LiveState.noData;
-    }
-    return LiveState.live;
-  }
 
   @override
   State<LiveTab> createState() => _LiveTabState();
@@ -88,26 +61,7 @@ class _LiveTabState extends State<LiveTab> {
     final SolarData? latest = series.isEmpty ? null : series.last;
     final interval = Duration(minutes: widget.intervalMinutes);
 
-    final state = LiveTab.stateFor(
-      latest: latest,
-      now: now,
-      isOffline: widget.isOffline,
-      errorMessage: widget.errorMessage,
-      latitude: widget.latitude,
-      longitude: widget.longitude,
-    );
-
-    final status = LiveStatusCard(
-      state: state,
-      isOffline: widget.isOffline,
-      lastDataTime: latest?.time,
-      detail: widget.errorMessage,
-      clock: _now,
-    );
-
-    if (latest == null) {
-      return Column(children: [status]);
-    }
+    if (latest == null) return const SizedBox.shrink();
 
     final tolerance = interval * 1.5 > const Duration(minutes: 15) ? interval * 1.5 : const Duration(minutes: 15);
     final ago = LiveStats.sampleAgo(series, tolerance: tolerance);
@@ -138,8 +92,6 @@ class _LiveTabState extends State<LiveTab> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            status,
-            const SizedBox(height: 16),
             FadeSlide(
               delay: const Duration(milliseconds: 100),
               child: w >= 600
