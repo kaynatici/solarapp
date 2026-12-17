@@ -60,7 +60,7 @@ başarısız olursa yeni açılan hesap silinir.
 
 ## Geliştirme
 
-Gereksinimler: Flutter (stable), Node.js 22, pnpm, Java 21 (Firestore emülatörü için), `firebase-tools`.
+Gereksinimler: Flutter (stable), Node.js 22, pnpm, Java 25 (Firestore emülatörü için), `firebase-tools`.
 
 ```bash
 flutter pub get
