@@ -65,12 +65,25 @@ yeni açılan hesap silinir.
 | --- | --- | --- | --- |
 | Canlı veri, geçmiş, kazanç | ✓ | ✓ | ✓ |
 | Excel ve PDF indirme | ✓ | ✓ | ✓ |
-| Ekranda rapor hesaplama* | ✓ | ✓ | – |
+| Ekranda rapor hesaplama* | ✓ | ✓ | ✓ |
 | Birim fiyat, kalibrasyon, özetleri yazma | ✓ | ✓ | – |
 | İstek onaylama, rol verme, kullanıcı çıkarma | ✓ | – | – |
 
-\* Yalnızca arayüzde kısıtlanır: ölçümleri okuyabilen bir kullanıcının kendi hesabını yapması
-kurallarla engellenemez. `roller` alanı olmayan eski panellerde ilk üye sahip, diğerleri izleyicidir.
+\* İzleyicinin hesapladığı günler `gunluk/` özeti olarak kaydedilmez; özeti olmayan günler
+her seferinde ham ölçümlerden hesaplanır. Okuma kotasını (Spark: günde 50.000) korumak için
+izleyici en fazla `kIzleyiciMaxRaporAy` (3) takvim aylık rapor hesaplar (Aylık, Mevsimlik;
+yıllık yok). Özeti olmayan 3 aylık bir rapor ölçüm aralığına bağlı olarak en kötü durumda
+≈ 92 gün × günlük ölçüm sayısı kadar okur: 10 dakikada (cihaz varsayılanı) ≈ 13.250,
+1 dakikada (`OLCUM_ARALIGI_DK 1`) ≈ 132.500 okuma. Sınır kotayı yalnızca 10 dakikalık ölçümde
+ve tek bir hesap için korur: sonuç önbelleğe alınmaz, izleyici özet de yazmadığından her
+"Raporu Hesapla" aynı okumaları baştan yapar. Örneğin aynı 3 aylık rapor gün içinde 4 kez
+hesaplanırsa (≈ 53.000) ya da 3 hesap ve bir Excel (15.000) yapılırsa projenin tüm kullanıcıları
+için ortak olan günlük kota biter. Sahip veya yönetici aynı dönemi bir kez hesaplayıp özetleri
+kaydettiğinde izleyicinin raporları da yalnızca birkaç belge okur. Excel okuması tüm rollerde
+`kMaxExcelRecords` (15.000 kayıt) ile zaten sınırlıdır; izleyicinin Excel aralığı da
+tutarlılık için 3 aya çekilir (10 dakikalık ölçümde bu aralık kayıt sınırına sığar, dosya
+eksik kalmaz). Sınırlar yalnızca arayüzdedir (izleyici veriyi
+okumaya yetkilidir). `roller` alanı olmayan eski panellerde ilk üye sahip, diğerleri izleyicidir.
 
 ## Geliştirme
 

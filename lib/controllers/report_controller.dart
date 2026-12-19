@@ -31,6 +31,10 @@ class ReportController extends ChangeNotifier {
   final DailySummaryLoader loadSummaries;
   final RawRangeLoader Function({required int maxRecords}) rawLoaderFactory;
   final DailySummarySaver? saveSummary;
+
+  /// Rapor dönemi ve Excel aralığı en fazla kaç takvim ayı olabilir (izleyici:
+  /// [kIzleyiciMaxRaporAy]); null ise sınırsız.
+  final int? maxReportMonths;
   double _birimFiyat;
   final DateTime Function() _clock;
 
@@ -38,9 +42,11 @@ class ReportController extends ChangeNotifier {
     required this.loadSummaries,
     required this.rawLoaderFactory,
     this.saveSummary,
+    this.maxReportMonths,
     required double birimFiyat,
     DateTime Function()? clock,
-  })  : _birimFiyat = birimFiyat,
+  })  : assert(maxReportMonths == null || maxReportMonths >= 1),
+        _birimFiyat = birimFiyat,
         _clock = clock ?? DateTime.now {
     final now = _clock();
     _year = now.year;
@@ -71,7 +77,12 @@ class ReportController extends ChangeNotifier {
   int get month => _month;
   String get season => _season;
 
+  /// Ay sınırına sığan rapor türleri.
+  List<String> get allowedReportTypes => ReportType.allowed(maxReportMonths);
+
+  /// Sınırı aşan tür (ör. izleyici için yıllık) seçilemez.
   void setReportType(String type) {
+    if (!allowedReportTypes.contains(type)) return;
     _reportType = type;
     _clampPeriod();
     _clearResult();
@@ -202,21 +213,72 @@ class ReportController extends ChangeNotifier {
   bool isExportingExcel = false;
   String? excelErrorMessage;
 
+  /// Bilgilendirme (hata değil): aralık ay sınırına çekildiyse nedenini söyler.
+  /// Tarihler yeniden seçilene kadar kalır.
+  String? excelNotice;
+
   DateTime get excelStart => _excelStart;
   DateTime get excelEnd => _excelEnd;
 
   /// Başlangıç bitişten sonra olamaz; gerekirse diğer uç da kaydırılır.
+  /// Aralık [maxReportMonths] ayı aşarsa bitiş sınıra çekilir ve [excelNotice] verilir.
   void setExcelStart(DateTime date) {
     _excelStart = date;
+    excelErrorMessage = null;
+    excelNotice = null;
     if (_excelEnd.isBefore(_excelStart)) _excelEnd = _excelStart;
+    if (_excelRangeTooLong) {
+      // Takvim günü olarak bir gün geri (Duration(days: 1) yaz saati geçişinde 23/25 saattir)
+      final sinir = _addMonths(_dateOnly(_excelStart), maxReportMonths!);
+      _excelEnd = DateTime(sinir.year, sinir.month, sinir.day - 1);
+      excelNotice = _excelLimitMessage('bitiş', _excelEnd);
+    }
     notifyListeners();
   }
 
   void setExcelEnd(DateTime date) {
     _excelEnd = date;
+    excelErrorMessage = null;
+    excelNotice = null;
     if (_excelStart.isAfter(_excelEnd)) _excelStart = _excelEnd;
+    if (_excelRangeTooLong) {
+      final sinir = _addMonths(_dateOnly(_excelEnd), -maxReportMonths!);
+      _excelStart = DateTime(sinir.year, sinir.month, sinir.day + 1);
+      // Ay sonu kısılması geri alınamaz (30 Nisan − 3 ay = 30 Ocak, ama 31 Ocak + 3 ay
+      // = 30 Nisan): aday hâlâ uzunsa sınıra sığan ilk güne kadar ilerlenir. Kısılma en
+      // fazla 3 gün kaybettirir (31 → 28); üst sınır olası bir mantık hatasında sonsuz
+      // döngüyü önler, assert ise testlerde/debug'da hatayı görünür kılar.
+      for (var adim = 0; adim < 3 && _excelRangeTooLong; adim++) {
+        _excelStart = DateTime(_excelStart.year, _excelStart.month, _excelStart.day + 1);
+      }
+      assert(!_excelRangeTooLong, 'Excel başlangıcı sınıra sığdırılamadı');
+      excelNotice = _excelLimitMessage('başlangıç', _excelStart);
+    }
     notifyListeners();
   }
+
+  /// Seçili gün aralığı (iki uç dahil) ay sınırını aşıyor mu? Ör. 3 ay için
+  /// 1 Mart–31 Mayıs sığar, 1 Mart–1 Haziran sığmaz.
+  bool get _excelRangeTooLong =>
+      maxReportMonths != null &&
+      !_dateOnly(_excelEnd).isBefore(_addMonths(_dateOnly(_excelStart), maxReportMonths!));
+
+  String _excelLimitMessage(String uc, DateTime yeni) =>
+      'İzleyiciler en fazla $maxReportMonths aylık aralık dışa aktarabilir; '
+      '$uc tarihi ${_formatDate(yeni)} olarak ayarlandı.';
+
+  static DateTime _dateOnly(DateTime d) => DateTime(d.year, d.month, d.day);
+
+  /// [months] ay sonrası (negatifse öncesi); gün, hedef ayın son gününe kısılır
+  /// (30 Kasım + 3 ay = 28/29 Şubat).
+  static DateTime _addMonths(DateTime d, int months) {
+    final first = DateTime(d.year, d.month + months, 1);
+    final lastDay = DateTime(first.year, first.month + 1, 0).day;
+    return DateTime(first.year, first.month, d.day > lastDay ? lastDay : d.day);
+  }
+
+  static String _formatDate(DateTime d) =>
+      '${d.day.toString().padLeft(2, '0')}.${d.month.toString().padLeft(2, '0')}.${d.year}';
 
   String get excelFileName =>
       'solar_veriler_${_excelStart.year}-${_excelStart.month}-${_excelStart.day}_'

@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:solar_app/controllers/report_controller.dart';
+import 'package:solar_app/models/panel.dart';
 import 'package:solar_app/models/report_constants.dart';
 import 'package:solar_app/screens/dashboard/reports_tab.dart';
+import 'package:solar_app/services/report_service.dart';
 import 'package:solar_app/widgets/big_stat_card.dart';
 
 void main() {
@@ -24,8 +27,9 @@ void main() {
       DateTime? excelEndDate,
       bool isExportingExcel = false,
       String? excelErrorMessage,
+      String? excelNotice,
       DateTime? now,
-      bool canCalculate = true,
+      int? maxReportMonths,
       ValueChanged<String>? onReportTypeChanged,
       ValueChanged<String>? onYearChanged,
       ValueChanged<String>? onMonthChanged,
@@ -55,8 +59,9 @@ void main() {
               excelEndDate: excelEndDate ?? DateTime(2026, 5, 10),
               isExportingExcel: isExportingExcel,
               excelErrorMessage: excelErrorMessage,
+              excelNotice: excelNotice,
               now: now ?? fixedNow,
-              canCalculate: canCalculate,
+              maxReportMonths: maxReportMonths,
               onReportTypeChanged: onReportTypeChanged ?? (_) {},
               onYearChanged: onYearChanged ?? (_) {},
               onMonthChanged: onMonthChanged ?? (_) {},
@@ -115,24 +120,91 @@ void main() {
       expect(find.text(SeasonType.sonbahar), findsWidgets);
     });
 
-    testWidgets('İzleyici rapor sonucunu görmez, düğme PDF indirir', (tester) async {
-      tester.view.physicalSize = const Size(1200, 3000);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(() => tester.view.resetPhysicalSize());
+    group('İzleyici rapor sınırı', () {
+      ChoiceChip chip(WidgetTester tester, String type) =>
+          tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, type));
 
-      bool tapped = false;
-      await tester.pumpWidget(createWidgetUnderTest(
-        canCalculate: false,
-        totalPowerReport: 250,
-        totalEnergyReport: 12,
-        onCalculate: () => tapped = true,
-      ));
-      expect(find.text('Raporu Hesapla'), findsNothing);
-      expect(find.text('TOPLAM ENERJİ'), findsNothing);
-      expect(find.text('Excel Olarak İndir'), findsOneWidget);
-      await tester.tap(find.text('PDF Olarak İndir'));
-      await tester.pumpAndSettle();
-      expect(tapped, isTrue);
+      testWidgets('İzleyici sınırı aşan yıllık raporu seçemez ve nedenini görür', (tester) async {
+        tester.view.physicalSize = const Size(1200, 3000);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() => tester.view.resetPhysicalSize());
+
+        final selected = <String>[];
+        await tester.pumpWidget(createWidgetUnderTest(
+          maxReportMonths: 3,
+          onReportTypeChanged: selected.add,
+        ));
+
+        expect(chip(tester, ReportType.yillik).onSelected, isNull);
+        expect(chip(tester, ReportType.aylik).onSelected, isNotNull);
+        expect(chip(tester, ReportType.mevsimlik).onSelected, isNotNull,
+            reason: 'mevsim 3 takvim ayıdır, sınıra sığar');
+        expect(
+          find.text('İzleyiciler en fazla 3 aylık rapor hesaplayabilir '
+              '(Aylık veya Mevsimlik). Daha uzun raporlar için panel sahibinden yönetici '
+              'yetkisi isteyebilirsiniz.'),
+          findsOneWidget,
+        );
+
+        await tester.tap(find.text(ReportType.yillik));
+        await tester.tap(find.text(ReportType.mevsimlik));
+        await tester.pump();
+        expect(selected, [ReportType.mevsimlik]);
+      });
+
+      testWidgets('Sahip ve yönetici için tüm türler açık, sınır mesajı yok', (tester) async {
+        tester.view.physicalSize = const Size(1200, 3000);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() => tester.view.resetPhysicalSize());
+
+        for (final role in [PanelRole.sahip, PanelRole.yonetici]) {
+          final selected = <String>[];
+          await tester.pumpWidget(createWidgetUnderTest(
+            maxReportMonths: role.maxReportMonths,
+            onReportTypeChanged: selected.add,
+          ));
+          for (final type in ReportType.values) {
+            expect(chip(tester, type).onSelected, isNotNull, reason: '${role.name}: $type');
+          }
+          expect(find.textContaining('İzleyiciler en fazla'), findsNothing);
+          await tester.tap(find.text(ReportType.yillik));
+          await tester.pump();
+          expect(selected, [ReportType.yillik], reason: role.name);
+        }
+      });
+
+      testWidgets('Excel aralığı sınıra çekildiğinde hata değil bilgi mesajı görünür', (tester) async {
+        tester.view.physicalSize = const Size(1200, 3000);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() => tester.view.resetPhysicalSize());
+
+        final c = ReportController(
+          clock: () => fixedNow,
+          birimFiyat: 2.0,
+          maxReportMonths: 3,
+          loadSummaries: (_, _) async => const {},
+          rawLoaderFactory: ({required int maxRecords}) =>
+              (_, _) async => const ReportFetchResult(docs: [], limitReached: false),
+        );
+        c.setExcelEnd(DateTime(2026, 5, 31));
+        c.setExcelStart(DateTime(2026, 1, 1));
+
+        await tester.pumpWidget(createWidgetUnderTest(
+          maxReportMonths: c.maxReportMonths,
+          excelStartDate: c.excelStart,
+          excelEndDate: c.excelEnd,
+          excelErrorMessage: c.excelErrorMessage,
+          excelNotice: c.excelNotice,
+        ));
+        expect(find.text('01.01.2026'), findsOneWidget);
+        expect(find.text('31.03.2026'), findsOneWidget);
+        final mesaj = find.text('İzleyiciler en fazla 3 aylık aralık dışa aktarabilir; '
+            'bitiş tarihi 31.03.2026 olarak ayarlandı.');
+        expect(mesaj, findsOneWidget);
+        expect(tester.widget<Text>(mesaj).style?.color, isNot(Colors.red),
+            reason: 'sınıra çekme bir hata değildir');
+        expect(c.excelErrorMessage, isNull);
+      });
     });
 
     // Senaryo 2: Hesaplanıyor durumunda buton devre dışı / spinner

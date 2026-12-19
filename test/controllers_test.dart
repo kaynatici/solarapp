@@ -167,6 +167,116 @@ void main() {
       expect(c.excelFileName, 'solar_veriler_2025-1-5_2025-1-5.xlsx');
     });
 
+    group('İzleyici ay sınırı', () {
+      // Hesaplar sabitin o anki değerinden bağımsız olarak 3 ay üzerinden denenir.
+      ReportController izleyici(DateTime now) => ReportController(
+            clock: () => now,
+            birimFiyat: 2.0,
+            maxReportMonths: 3,
+            loadSummaries: (_, _) async => const {},
+            rawLoaderFactory: ({required int maxRecords}) =>
+                (_, _) async => const ReportFetchResult(docs: [], limitReached: false),
+          );
+
+      test('Sınırı aşan rapor türü seçilemez; sınırsız controller her türü seçer', () {
+        final c = izleyici(DateTime(2026, 5, 10));
+        expect(c.allowedReportTypes, [ReportType.aylik, ReportType.mevsimlik]);
+        c.setReportType(ReportType.yillik);
+        expect(c.reportType, ReportType.aylik);
+        c.setReportType(ReportType.mevsimlik);
+        expect(c.reportType, ReportType.mevsimlik);
+
+        final sahip = make(now: DateTime(2026, 5, 10));
+        expect(sahip.allowedReportTypes, ReportType.values);
+        sahip.setReportType(ReportType.yillik);
+        expect(sahip.reportType, ReportType.yillik);
+      });
+
+      test('Excel aralığı 3 takvim ayını aşınca diğer uç sınıra çekilir ve mesaj verilir', () {
+        final c = izleyici(DateTime(2026, 6, 10));
+        // Tam 3 ay (1 Mart–31 Mayıs) sığar
+        c.setExcelEnd(DateTime(2026, 5, 31));
+        c.setExcelStart(DateTime(2026, 3, 1));
+        expect((c.excelStart, c.excelEnd), (DateTime(2026, 3, 1), DateTime(2026, 5, 31)));
+        expect(c.excelNotice, isNull);
+
+        // Başlangıç geriye alınınca bitiş öne çekilir; bu bir hata değil, bilgilendirmedir
+        c.setExcelStart(DateTime(2026, 2, 28));
+        expect(c.excelEnd, DateTime(2026, 5, 27));
+        expect(c.excelNotice, 'İzleyiciler en fazla 3 aylık aralık dışa aktarabilir; '
+            'bitiş tarihi 27.05.2026 olarak ayarlandı.');
+        expect(c.excelErrorMessage, isNull);
+
+        // Bitiş ileri alınınca başlangıç kaydırılır
+        c.setExcelEnd(DateTime(2026, 6, 10));
+        expect(c.excelStart, DateTime(2026, 3, 11));
+        expect(c.excelNotice, contains('başlangıç tarihi 11.03.2026'));
+        // Başlangıç tarafında ay sonu kısılır (30 Kasım + 3 ay → Şubat sonu)
+        c.setExcelStart(DateTime(2025, 11, 30));
+        expect(c.excelEnd, DateTime(2026, 2, 27));
+
+        // Sınıra sığan yeni seçim eski mesajı temizler
+        c.setExcelEnd(DateTime(2026, 1, 15));
+        expect(c.excelNotice, isNull);
+      });
+
+      // Sınır günleri yaz saati geçişine denk gelir (ABD: 8 Mart 2026 başlar, 1 Kasım 2026
+      // biter). Duration(days: 1) burada 23/25 saat olduğundan eski kod bir gün kayıyordu.
+      // Yalnızca yaz saatli bir dilimde (CI: TZ=America/New_York, Linux) anlamlıdır;
+      // Windows'ta Dart TZ değişkenini dikkate almaz.
+      test('Excel sınırı yaz saati geçişinde takvim günüyle hesaplanır', () {
+        final c = izleyici(DateTime(2027, 3, 1));
+        c.setExcelEnd(DateTime(2026, 3, 20));
+        c.setExcelStart(DateTime(2025, 12, 9));
+        expect(c.excelEnd, DateTime(2026, 3, 8), reason: '9 Mart − 1 takvim günü');
+        expect(c.excelNotice, contains('08.03.2026'));
+
+        c.setExcelEnd(DateTime(2027, 2, 1));
+        expect(c.excelStart, DateTime(2026, 11, 2), reason: '1 Kasım + 1 takvim günü');
+        expect(c.excelNotice, contains('02.11.2026'));
+      });
+
+      // Bitiş tarafından sınıra çekmede ay sonu kısılması geri alınamaz:
+      // 30 Nisan − 3 ay = 30 Ocak, ama 31 Ocak + 3 ay = 30 Nisan (sığmaz).
+      test('Excel bitişi ay sonundayken başlangıç sınıra sığan ilk güne çekilir', () {
+        final c = izleyici(DateTime(2026, 6, 10));
+
+        void sigarVeEnUzun(String durum) {
+          // Ortaya çıkan aralık kontrole göre sığar: başlangıç yeniden seçilince değişmez
+          final (bas, bit) = (c.excelStart, c.excelEnd);
+          c.setExcelStart(bas);
+          expect((c.excelStart, c.excelEnd), (bas, bit), reason: '$durum: aralık sınıra sığmalı');
+          expect(c.excelNotice, isNull, reason: durum);
+          // ve bir gün daha erken başlamak sınırı aşar (aralık en uzun hâlindedir)
+          c.setExcelStart(DateTime(bas.year, bas.month, bas.day - 1));
+          expect(c.excelEnd.isBefore(bit), isTrue, reason: '$durum: bir gün erkeni sığmamalı');
+        }
+
+        c.setExcelEnd(DateTime(2026, 1, 31));
+        c.setExcelStart(DateTime(2026, 1, 31));
+        c.setExcelEnd(DateTime(2026, 4, 30));
+        expect(c.excelStart, DateTime(2026, 2, 1));
+        expect(c.excelNotice, 'İzleyiciler en fazla 3 aylık aralık dışa aktarabilir; '
+            'başlangıç tarihi 01.02.2026 olarak ayarlandı.');
+        sigarVeEnUzun('31 Ocak–30 Nisan');
+
+        c.setExcelEnd(DateTime(2026, 1, 31));
+        c.setExcelStart(DateTime(2025, 11, 1));
+        c.setExcelEnd(DateTime(2026, 2, 28));
+        expect(c.excelStart, DateTime(2025, 12, 1), reason: 'kış: 1 Aralık–28 Şubat');
+        expect(c.excelNotice, contains('başlangıç tarihi 01.12.2025'));
+        sigarVeEnUzun('28 Şubat');
+      });
+
+      test('Sınırsız controller uzun Excel aralığını değiştirmez', () {
+        final c = make(now: DateTime(2026, 6, 10));
+        c.setExcelEnd(DateTime(2026, 6, 10));
+        c.setExcelStart(DateTime(2025, 1, 1));
+        expect((c.excelStart, c.excelEnd), (DateTime(2025, 1, 1), DateTime(2026, 6, 10)));
+        expect(c.excelNotice, isNull);
+      });
+    });
+
     test('Excel kayıt sınırlı yükleyiciyle üretilir; veri yoksa hata mesajı verir', () async {
       final seen = <int>[];
       final empty = make(now: DateTime(2025, 1, 10), maxRecordsSeen: seen);

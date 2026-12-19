@@ -30,10 +30,14 @@ class ReportsTab extends StatelessWidget {
   final DateTime excelEndDate;
   final bool isExportingExcel;
   final String? excelErrorMessage;
+
+  /// Hata değil, bilgilendirme (ör. aralık izleyici sınırına çekildi).
+  final String? excelNotice;
   final DateTime? now;
 
-  /// false ise (izleyici) rapor ekranda gösterilmez; düğme dönemin PDF'ini indirir.
-  final bool canCalculate;
+  /// Rapor dönemi en fazla kaç ay olabilir (izleyici); null ise sınırsız.
+  /// Sınırı aşan türler seçilemez ve nedeni açıklanır.
+  final int? maxReportMonths;
 
   final ValueChanged<String> onReportTypeChanged;
   final ValueChanged<String> onYearChanged;
@@ -64,8 +68,9 @@ class ReportsTab extends StatelessWidget {
     required this.excelEndDate,
     required this.isExportingExcel,
     required this.excelErrorMessage,
+    this.excelNotice,
     this.now,
-    this.canCalculate = true,
+    this.maxReportMonths,
     required this.onReportTypeChanged,
     required this.onYearChanged,
     required this.onMonthChanged,
@@ -83,6 +88,7 @@ class ReportsTab extends StatelessWidget {
     const Color kPrimary = Color(0xFF00897B);
     final Color kTextDark = isDark ? const Color(0xFFE0E0E0) : const Color(0xFF263238);
     final DateTime effectiveNow = now ?? DateTime.now();
+    final List<String> allowedTypes = ReportType.allowed(maxReportMonths);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -104,7 +110,7 @@ class ReportsTab extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                canCalculate ? 'Rapor Kapsamı Seçin' : 'PDF Raporu İndir',
+                'Rapor Kapsamı Seçin',
                 style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: kTextDark),
               ),
               const SizedBox(height: 16),
@@ -112,17 +118,38 @@ class ReportsTab extends StatelessWidget {
                 spacing: 10,
                 children: ReportType.values.map((type) {
                   bool isSelected = selectedReportType == type;
+                  final bool enabled = allowedTypes.contains(type);
                   return ChoiceChip(
                     label: Text(type),
                     selected: isSelected,
-                    onSelected: (_) => onReportTypeChanged(type),
+                    onSelected: enabled ? (_) => onReportTypeChanged(type) : null,
                     selectedColor: kPrimary,
-                    labelStyle: TextStyle(color: isSelected ? Colors.white : kTextDark),
+                    labelStyle: TextStyle(
+                      color: isSelected ? Colors.white : (enabled ? kTextDark : Colors.grey),
+                    ),
                     backgroundColor: isDark ? const Color(0xFF2C2C2C) : Colors.white,
                     side: BorderSide(color: isSelected ? kPrimary : (isDark ? Colors.grey.shade800 : Colors.grey.shade300)),
                   );
                 }).toList(),
               ),
+              if (allowedTypes.length < ReportType.values.length) ...[
+                const SizedBox(height: 12),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(Icons.info_outline, size: 18, color: Colors.grey),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'İzleyiciler en fazla $maxReportMonths aylık rapor hesaplayabilir '
+                        '(${allowedTypes.join(' veya ')}). Daha uzun raporlar için panel '
+                        'sahibinden yönetici yetkisi isteyebilirsiniz.',
+                        style: const TextStyle(fontSize: 13, color: Colors.grey),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
               const SizedBox(height: 20),
               Wrap(
                 spacing: 12,
@@ -194,9 +221,9 @@ class ReportsTab extends StatelessWidget {
                     alignment: Alignment.center,
                     child: isCalculatingReport
                         ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                        : Text(
-                            canCalculate ? 'Raporu Hesapla' : 'PDF Olarak İndir',
-                            style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white),
+                        : const Text(
+                            'Raporu Hesapla',
+                            style: TextStyle(fontWeight: FontWeight.bold, color: Colors.white),
                           ),
                   ),
                 ),
@@ -231,7 +258,7 @@ class ReportsTab extends StatelessWidget {
             ),
           ),
         
-        if (canCalculate && (totalEnergyReport > 0 || totalPowerReport > 0)) ...[
+        if (totalEnergyReport > 0 || totalPowerReport > 0) ...[
           if (reportLimitReached)
             Padding(
               padding: const EdgeInsets.only(bottom: 20),
@@ -473,6 +500,23 @@ class ReportsTab extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 24),
+          if (excelNotice != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 16),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(Icons.info_outline, size: 18, color: Colors.orange.shade700),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      excelNotice!,
+                      style: TextStyle(color: isDark ? Colors.orange.shade300 : Colors.orange.shade800, fontSize: 13),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           if (excelErrorMessage != null)
             Padding(
               padding: const EdgeInsets.only(bottom: 16),
