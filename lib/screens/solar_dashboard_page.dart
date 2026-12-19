@@ -158,6 +158,7 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
       saveSummary: _panel.eskiYol || !widget.role.canEdit
           ? null
           : (dayKey, totals) => ReportService.saveDailySummary(paths: _panelPaths, dayKey: dayKey, totals: totals),
+      maxReportMonths: widget.role.maxReportMonths,
       birimFiyat: _panel.gecerliBirimFiyat,
     )..addListener(_onControllerChanged);
     _settings.addListener(_onControllerChanged);
@@ -1717,12 +1718,13 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
       excelEndDate: r.excelEnd,
       isExportingExcel: r.isExportingExcel,
       excelErrorMessage: r.excelErrorMessage,
+      excelNotice: r.excelNotice,
       onReportTypeChanged: r.setReportType,
       onYearChanged: (val) => r.setYear(int.parse(val)),
       onMonthChanged: (val) => r.setMonth(kMonths.indexOf(val) + 1),
       onSeasonChanged: r.setSeason,
-      canCalculate: widget.role.canCalculateReports,
-      onCalculate: widget.role.canCalculateReports ? _calculateReport : _calculateAndDownloadPdf,
+      maxReportMonths: r.maxReportMonths,
+      onCalculate: _calculateReport,
       onDownloadPdf: _downloadPdfReport,
       onExportExcel: _exportToExcel,
       onPickExcelStartDate: () => _selectExcelDate(true),
@@ -1797,15 +1799,8 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
     }
   }
 
-  /// İzleyici raporu ekranda görmez; seçtiği dönemin PDF'ini indirir.
-  Future<void> _calculateAndDownloadPdf() async {
-    final outcome = await _calculateReport();
-    if (outcome == ReportOutcome.ok || outcome == ReportOutcome.limitReached) await _downloadPdfReport();
-  }
-
-  Future<ReportOutcome> _calculateReport() async {
-    final outcome = await _reports.calculate();
-    switch (outcome) {
+  Future<void> _calculateReport() async {
+    switch (await _reports.calculate()) {
       case ReportOutcome.futurePeriod:
         _showSnack('Gelecek dönemler için rapor oluşturulamaz.');
       case ReportOutcome.limitReached:
@@ -1815,7 +1810,6 @@ class _SolarDashboardPageState extends State<SolarDashboardPage> {
       case ReportOutcome.error:
         break;
     }
-    return outcome;
   }
 
   Future<void> _downloadPdfReport() async {

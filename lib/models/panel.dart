@@ -1,12 +1,12 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'report_constants.dart' show kBirimFiyat, kPanelLatitude, kPanelLongitude;
+import 'report_constants.dart' show kBirimFiyat, kIzleyiciMaxRaporAy, kPanelLatitude, kPanelLongitude;
 import 'solar_data.dart' show parseZdToDateTime;
 
 /// Kullanıcının bir paneldeki yetkisi (`paneller/{id}.roller[uid]`).
 enum PanelRole {
   sahip('Sahip', 'Her şeyi yapar, kullanıcıları ve rolleri yönetir'),
   yonetici('Yönetici', 'Verileri görür, rapor hesaplar ve panel ayarlarını değiştirir'),
-  izleyici('İzleyici', 'Verileri görür, Excel ve PDF indirir');
+  izleyici('İzleyici', 'Verileri görür, rapor hesaplar, Excel ve PDF indirir');
 
   final String label;
   final String description;
@@ -15,8 +15,9 @@ enum PanelRole {
   /// Birim fiyat, kalibrasyon ve özet kayıtlarını değiştirebilir mi?
   bool get canEdit => this != izleyici;
 
-  /// Ekranda rapor hesaplayabilir mi?
-  bool get canCalculateReports => this != izleyici;
+  /// Rapor ve Excel aralığı en fazla kaç ay olabilir? null: sınırsız.
+  /// İzleyici özet kaydetmediğinden uzun raporlar okuma kotasını tüketir.
+  int? get maxReportMonths => this == izleyici ? kIzleyiciMaxRaporAy : null;
 
   /// Güvenlik kurallarındaki `rolu` ile aynı: `roller` alanı olmayan eski
   /// panellerde ilk üye sahip, diğerleri izleyicidir.

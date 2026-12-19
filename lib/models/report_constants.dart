@@ -21,6 +21,14 @@ const double kBirimFiyat = 2.5;
 /// Raporlama için maksimum okunabilecek kayıt güvenlik sınırı.
 const int kMaxReportRecords = 50000;
 
+/// İzleyici rolünün hesaplayabileceği rapor dönemi ve dışa aktarabileceği Excel
+/// aralığı en fazla bu kadar takvim ayıdır. İzleyici günlük özet kaydetmediğinden
+/// özeti olmayan günler her raporda ham veriden okunur: 3 ay, 10 dakikalık ölçümle
+/// ≈ 13.250, 1 dakikalık ölçümle ≈ 132.500 okuma eder (Spark planı: günde 50.000).
+/// Sınır ay cinsindendir; kotayı yalnızca 10 dakikalık ölçümde ve tek bir hesap için
+/// korur (sonuç önbelleğe alınmaz, her hesap aynı okumaları tekrarlar; bkz. README).
+const int kIzleyiciMaxRaporAy = 3;
+
 /// Geçmiş sekmesinde bir gün için okunacak en fazla ölçüm (10 sn aralıkla bir gün 8.640 ölçüm).
 const int kHistoryMaxRecords = 10000;
 
@@ -363,6 +371,17 @@ class ReportType {
   static const String mevsimlik = 'Mevsimlik';
   static const String yillik = 'Yıllık';
   static const List<String> values = [aylik, mevsimlik, yillik];
+
+  /// Rapor türünün kapsadığı takvim ayı sayısı.
+  static int monthsOf(String type) => switch (type) {
+        aylik => 1,
+        mevsimlik => 3,
+        _ => 12,
+      };
+
+  /// [maxMonths] ay sınırına sığan türler; null ise hepsi.
+  static List<String> allowed(int? maxMonths) =>
+      [for (final t in values) if (maxMonths == null || monthsOf(t) <= maxMonths) t];
 }
 
 class SeasonType {

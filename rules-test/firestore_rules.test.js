@@ -12,7 +12,7 @@ const {
 } = require('@firebase/rules-unit-testing');
 const {
   doc, getDoc, setDoc, updateDoc, addDoc, collection, writeBatch, getDocs, query, where,
-  arrayUnion, serverTimestamp, Timestamp, deleteDoc,
+  arrayUnion, serverTimestamp, Timestamp, deleteDoc, documentId, orderBy, limit,
 } = require('firebase/firestore');
 
 const PROJECT_ID = 'demo-solar';
@@ -252,6 +252,38 @@ describe('Firestore güvenlik kuralları (Spark)', () => {
       await assertFails(updateDoc(panelRef('u3'), { kalibrasyon: { a: 1, b: 1 } }));
       await assertFails(setDoc(doc(kullaniciDb('u3'), `paneller/${CIHAZ}/gunluk/2026-12-01`), ozet));
       await assertFails(setDoc(doc(kullaniciDb('u3'), `paneller/${CIHAZ}/saatlik/2026-12-01T09`), saat));
+    });
+
+    // Rapor hesaplama arayüzde her role açıktır; kurallar izleyiciye okumayı verir, yazmayı vermez.
+    it('izleyici rapor sorgularını çalıştırır ama özet yazamaz; onay bekleyen ve yabancı okuyamaz', async () => {
+      await ekipKur();
+      await istek('u4');
+      const ozet = { enerjiKwh: 1, blokGucToplami: 6000, blokSayisi: 72, kayitSayisi: 720, guncelleme: serverTimestamp() };
+      await env.withSecurityRulesDisabled(async (c) => {
+        await setDoc(doc(c.firestore(), `paneller/${CIHAZ}/gunluk/2026-12-01`), ozet);
+        await setDoc(doc(c.firestore(), `paneller/${CIHAZ}/dakikalik/o1`),
+          olcum({ zaman_damgasi: Timestamp.fromMillis(Date.UTC(2026, 11, 2, 9)) }));
+      });
+      const basla = Timestamp.fromMillis(Date.UTC(2026, 11, 1));
+      const bitir = Timestamp.fromMillis(Date.UTC(2026, 11, 31));
+      // ReportService ile aynı sorgular: gunluk belge kimliği aralığı, dakikalik zaman aralığı
+      const gunlukSorgu = (uid) => getDocs(query(collection(kullaniciDb(uid), `paneller/${CIHAZ}/gunluk`),
+        where(documentId(), '>=', '2026-12-01'), where(documentId(), '<=', '2026-12-31')));
+      const hamSorgu = (uid) => getDocs(query(collection(kullaniciDb(uid), `paneller/${CIHAZ}/dakikalik`),
+        where('zaman_damgasi', '>=', basla), where('zaman_damgasi', '<=', bitir),
+        orderBy('zaman_damgasi'), limit(500)));
+      const g = await assertSucceeds(gunlukSorgu('u3'));
+      const h = await assertSucceeds(hamSorgu('u3'));
+      if (g.size !== 1 || h.size !== 1) throw new Error('izleyici rapor verisini eksik okudu');
+      await assertSucceeds(getDoc(panelRef('u3')));
+      // Hesap sonucu özet olarak kaydedilemez
+      await assertFails(setDoc(doc(kullaniciDb('u3'), `paneller/${CIHAZ}/gunluk/2026-12-02`), ozet));
+      await assertFails(updateDoc(doc(kullaniciDb('u3'), `paneller/${CIHAZ}/gunluk/2026-12-01`), { enerjiKwh: 2 }));
+      // Onay bekleyen ve üye olmayan rapor verisi okuyamaz
+      for (const uid of ['u4', 'u9']) {
+        await assertFails(gunlukSorgu(uid));
+        await assertFails(hamSorgu(uid));
+      }
     });
 
     it('roller alanı olmayan eski panelde ilk üye sahip, diğerleri izleyicidir', async () => {

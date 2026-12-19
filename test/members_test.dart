@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:solar_app/models/panel.dart';
+import 'package:solar_app/models/report_constants.dart' show kIzleyiciMaxRaporAy;
 import 'package:solar_app/screens/access_pending_page.dart';
 import 'package:solar_app/screens/dashboard/settings_tab.dart';
 import 'package:solar_app/screens/members_page.dart';
@@ -61,9 +62,9 @@ void main() {
       expect(p.withBirimFiyat(3).roleOf('u2'), PanelRole.sahip);
     });
 
-    test('yetkiler: izleyici değiştiremez ve rapor hesaplayamaz', () {
+    test('yetkiler: izleyici değiştiremez, raporu ay sınırlıdır', () {
       expect(PanelRole.values.where((r) => r.canEdit), [PanelRole.sahip, PanelRole.yonetici]);
-      expect(PanelRole.values.where((r) => r.canCalculateReports), [PanelRole.sahip, PanelRole.yonetici]);
+      expect(PanelRole.values.map((r) => r.maxReportMonths), [null, null, kIzleyiciMaxRaporAy]);
     });
   });
 
